@@ -1,0 +1,110 @@
+export type MachineStatus = 'Normal' | 'Attention' | 'Breakdown';
+export type CheckItemResult = 'PASS' | 'FIX' | 'NA';
+export type OverallPMResult = 'PASS' | 'FIX_REQUIRED' | 'STOP_USE';
+
+export interface Customer {
+  rowNumber: number;
+  CusID: string;
+  CusName: string;
+  Address: string;
+  Tel: string;
+  Tel2: string;
+  FAX: string;
+}
+
+export interface Machine {
+  rowNumber: number;
+  MachineID: string;
+  CusID: string;
+  MachineName: string;
+  Model: string;
+  SerialNo: string;
+  Location: string;
+  PMCycleDays: number;
+  LastPMDate: string; // YYYY-MM-DD
+  NextPMDate: string; // YYYY-MM-DD
+  Status: MachineStatus;
+  Brand?: string;
+  PartNo?: string;
+  PowerKW?: string;
+  VoltageV?: string;
+  PressureBar?: string;
+}
+
+export interface ChecklistTemplateItem {
+  rowNumber: number;
+  TemplateID: string;
+  MachineType: string;
+  ItemOrder: number;
+  Category: string;
+  ItemName: string;
+  Method: string;
+  Criteria: string;
+}
+
+export interface PMCheckItemEntry {
+  templateId: string;
+  order?: number;
+  category: string;
+  itemName: string;
+  result: CheckItemResult;
+  selectedChoice?: string;
+  measurements?: Record<string, string>;
+  note: string;
+}
+
+export interface PMLog {
+  rowNumber: number;
+  LogID: string;
+  Timestamp: string;
+  PMDate: string;
+  MachineID: string;
+  CusID: string;
+  Technician: string;
+  PMType: string;
+  OverallResult: OverallPMResult;
+  CheckItemsJSON: string;
+  MeterReading: string;
+  Findings: string;
+  ActionTaken: string;
+  NextPMDate: string;
+  SignatureName: string;
+  ATTN?: string;
+  Term?: string;
+  TotalHrs?: string;
+  LoadHrs?: string;
+}
+
+export interface TechUser {
+  rowNumber: number;
+  UserID: string;
+  users: string;
+  Role: string;
+  Tel: string;
+}
+
+export interface SheetTabNames {
+  customers: string;
+  machines: string;
+  logs: string;
+  checklists: string;
+  users: string;
+}
+
+export interface SpreadsheetMeta {
+  spreadsheetId: string;
+  title: string;
+  spreadsheetUrl: string;
+  sheets: Array<{ sheetId: number; title: string }>;
+  tabs: SheetTabNames;
+}
+
+export interface ConfirmationRequest {
+  title: string;
+  description: string;
+  sheetTabSummary: string;
+  details: Array<{ label: string; value: string }>;
+  confirmLabel: string;
+  variant?: 'primary' | 'danger';
+  onConfirm: () => Promise<void>;
+}

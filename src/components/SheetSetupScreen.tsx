@@ -1,0 +1,298 @@
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Database,
+  FilePlus2,
+  Link2,
+  Loader2,
+  LogOut,
+} from 'lucide-react';
+import { ConfirmationRequest, SpreadsheetMeta } from '../types/pm';
+import {
+  createPMDatabaseSpreadsheet,
+  fetchSpreadsheetMeta,
+  initializeMissingPMTabs,
+} from '../services/sheetsApi';
+
+interface SheetSetupScreenProps {
+  userEmail: string;
+  userName: string;
+  onSpreadsheetReady: (meta: SpreadsheetMeta) => void;
+  onRequestConfirmation: (req: ConfirmationRequest) => void;
+  onLogout: () => void;
+}
+
+export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
+  userEmail,
+  userName,
+  onSpreadsheetReady,
+  onRequestConfirmation,
+  onLogout,
+}) => {
+  const [newSheetTitle, setNewSheetTitle] = useState(
+    `PM Machine Database (${new Date().getFullYear()})`
+  );
+  const [includeSampleMachines, setIncludeSampleMachines] = useState(true);
+  const [existingUrl, setExistingUrl] = useState('');
+  const [busyMode, setBusyMode] = useState<'create' | 'connect' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCreateNew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusyMode('create');
+    try {
+      const meta = await createPMDatabaseSpreadsheet(newSheetTitle, includeSampleMachines);
+      onSpreadsheetReady(meta);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ไม่สามารถสร้าง Google Sheet ได้');
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  const handleConnectExisting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!existingUrl.trim()) {
+      setError('กรุณาวางลิงก์ หรือ Spreadsheet ID ของ Google Sheet');
+      return;
+    }
+    setError(null);
+    setBusyMode('connect');
+    try {
+      const meta = await fetchSpreadsheetMeta(existingUrl);
+      const existingTitles = new Set(meta.sheets.map((s) => s.title));
+      const missing: string[] = [];
+      if (!existingTitles.has(meta.tabs.customers)) missing.push(meta.tabs.customers);
+      if (!existingTitles.has(meta.tabs.machines)) missing.push(meta.tabs.machines);
+      if (!existingTitles.has(meta.tabs.logs)) missing.push(meta.tabs.logs);
+      if (!existingTitles.has(meta.tabs.checklists)) missing.push(meta.tabs.checklists);
+
+      if (missing.length > 0) {
+        onRequestConfirmation({
+          title: 'สร้างแท็บฐานข้อมูล PM ที่ยังขาดอยู่',
+          description: `ไฟล์ "${meta.title}" ยังไม่มีแท็บสำหรับระบบ PM ครบถ้วน ต้องการให้แอปเพิ่มแท็บและหัวตารางให้อัตโนมัติหรือไม่?`,
+          sheetTabSummary: `ไฟล์: ${meta.title}`,
+          details: [
+            { label: 'แท็บที่มีอยู่แล้ว', value: meta.sheets.map((s) => s.title).join(', ') || '—' },
+            { label: 'แท็บที่จะเพิ่มใหม่', value: missing.join(', ') },
+          ],
+          confirmLabel: 'เพิ่มแท็บและเชื่อมต่อไฟล์',
+          onConfirm: async () => {
+            const updatedMeta = await initializeMissingPMTabs(meta);
+            onSpreadsheetReady(updatedMeta);
+          },
+        });
+      } else {
+        onSpreadsheetReady(meta);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'ไม่พบไฟล์ Google Sheet หรือบัญชีนี้ไม่มีสิทธิ์เข้าถึงไฟล์ดังกล่าว'
+      );
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="font-display font-bold text-lg text-slate-900 whitespace-nowrap">
+            PM Machine Flow
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right hidden sm:block">
+              <div className="text-xs font-medium text-slate-900">{userName || 'ผู้ใช้งาน'}</div>
+              <div className="text-xs text-slate-500">{userEmail}</div>
+            </div>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>ออกจากระบบ</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
+        <div className="space-y-1.5">
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
+            เชื่อมต่อฐานข้อมูล Google Sheets
+          </h1>
+          <p className="text-sm text-slate-600">
+            เลือกสร้างไฟล์ฐานข้อมูลใหม่พร้อมโครงสร้าง PM สำเร็จรูป หรือวางลิงก์ Google Sheet ที่มีอยู่แล้ว
+          </p>
+        </div>
+
+        {error && (
+          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+          {/* Option A: Create New */}
+          <form
+            onSubmit={handleCreateNew}
+            className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between space-y-6"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+                  <FilePlus2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    สร้าง Google Sheet ฐานข้อมูลใหม่
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    พร้อมใช้งานทันที ไม่ต้องตั้งค่าคอลัมน์เอง
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  ชื่อไฟล์ Google Sheet
+                </label>
+                <input
+                  type="text"
+                  value={newSheetTitle}
+                  onChange={(e) => setNewSheetTitle(e.target.value)}
+                  required
+                  className="w-full h-11 px-3.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                />
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2 text-xs text-slate-600">
+                <div className="font-semibold text-slate-800">แท็บที่จะสร้างให้อัตโนมัติ:</div>
+                <ul className="space-y-1.5">
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      <strong>Customers</strong> — นำเข้าข้อมูลลูกค้าตั้งต้น (ท0069 Thai Rungruang, ท0107 T.T. FIRST)
+                    </span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      <strong>Machines</strong> — ทะเบียนเครื่องจักรและวันครบกำหนด PM
+                    </span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      <strong>PM_Logs</strong> — ประวัติและผลตรวจเช็ก PM ทั้งหมด
+                    </span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      <strong>Checklist_Templates</strong> — หัวข้อตรวจเช็กมาตรฐาน 10 รายการ
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              <label className="flex items-center gap-2.5 cursor-pointer select-none min-h-[44px]">
+                <input
+                  type="checkbox"
+                  checked={includeSampleMachines}
+                  onChange={(e) => setIncludeSampleMachines(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                />
+                <span className="text-sm text-slate-700">
+                  ใส่ข้อมูลเครื่องจักรตัวอย่าง 3 เครื่องเพื่อทดลองใช้งานทันที
+                </span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busyMode !== null}
+              className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 rounded-lg flex items-center justify-center gap-2 transition-colors"
+            >
+              {busyMode === 'create' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Database className="w-4 h-4" />
+              )}
+              <span>
+                {busyMode === 'create'
+                  ? 'กำลังสร้างไฟล์ใน Google Drive...'
+                  : 'สร้างไฟล์ Google Sheet และเริ่มใช้งาน'}
+              </span>
+            </button>
+          </form>
+
+          {/* Option B: Connect Existing */}
+          <form
+            onSubmit={handleConnectExisting}
+            className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between space-y-6"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                  <Link2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    เชื่อมต่อ Google Sheet ที่มีอยู่แล้ว
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    ใช้ไฟล์เดิมที่มีอยู่ (เช่น ไฟล์รายชื่อลูกค้าหรือทะเบียนเครื่องจักรเดิม)
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  ลิงก์ Google Sheet (URL) หรือ Spreadsheet ID
+                </label>
+                <input
+                  type="text"
+                  value={existingUrl}
+                  onChange={(e) => setExistingUrl(e.target.value)}
+                  placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
+                  className="w-full h-11 px-3.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                />
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-600 space-y-1.5 leading-relaxed">
+                <div className="font-semibold text-slate-800">หมายเหตุการเชื่อมต่อไฟล์เดิม:</div>
+                <p>
+                  • ระบบจะตรวจสอบชื่อแท็บภายในไฟล์จริง (เช่น <code className="font-mono">Customers</code>, <code className="font-mono">Machines</code>, <code className="font-mono">PM_Logs</code>) โดยไม่สมมติชื่อแท็บล่วงหน้า
+                </p>
+                <p>
+                  • หากไฟล์ของคุณยังไม่มีแท็บใด ระบบจะขออนุญาตเพื่อเพิ่มแท็บและหัวคอลัมน์ให้โดยอัตโนมัติ
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busyMode !== null}
+              className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg flex items-center justify-center gap-2 transition-colors"
+            >
+              {busyMode === 'connect' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Link2 className="w-4 h-4" />
+              )}
+              <span>
+                {busyMode === 'connect' ? 'กำลังตรวจสอบไฟล์...' : 'ตรวจสอบและเชื่อมต่อไฟล์นี้'}
+              </span>
+            </button>
+          </form>
+        </div>
+      </main>
+    </div>
+  );
+};

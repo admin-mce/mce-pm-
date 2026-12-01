@@ -1,0 +1,6 @@
+{
+  "name": "PM Machine Flow — ระบบตรวจเช็กบำรุงรักษาเครื่องจักร",
+  "description": "แอปพลิเคชันบันทึกและติดตามแผนบำรุงรักษาเครื่องจักรเชิงป้องกัน (Preventive Maintenance) สำหรับมือถือและคอมพิวเตอร์ เชื่อมต่อฐานข้อมูล Google Sheets โดยตรง",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,959 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  CheckCheck,
+  ClipboardCheck,
+  MapPin,
+  MessageSquarePlus,
+  Phone,
+  Search,
+  Wrench,
+} from 'lucide-react';
+import {
+  MCE_CHECKLIST_SPECS,
+  MCE_SPEC_BY_ID,
+  MCE_SPEC_BY_ORDER,
+  MCEChecklistSpec,
+} from '../data/mceChecklistSchema';
+import {
+  CheckItemResult,
+  ChecklistTemplateItem,
+  ConfirmationRequest,
+  Customer,
+  Machine,
+  OverallPMResult,
+  PMCheckItemEntry,
+  SpreadsheetMeta,
+  TechUser,
+} from '../types/pm';
+import { submitPMLogAndSyncMachine } from '../services/sheetsApi';
+import { addDaysISO, formatThaiDate, getTodayISO } from '../utils/date';
+
+interface PMFormViewProps {
+  meta: SpreadsheetMeta;
+  customers: Customer[];
+  machines: Machine[];
+  checklists: ChecklistTemplateItem[];
+  users: TechUser[];
+  defaultTechnician: string;
+  preselectedMachineId?: string | null;
+  onRequestConfirmation: (req: ConfirmationRequest) => void;
+  onSavedSuccess: () => Promise<void>;
+}
+
+interface ResolvedChecklistRow {
+  templateId: string;
+  order: number;
+  category: string;
+  itemName: string;
+  spec?: MCEChecklistSpec;
+}
+
+export const PMFormView: React.FC<PMFormViewProps> = ({
+  meta,
+  customers,
+  machines,
+  checklists,
+  users,
+  defaultTechnician,
+  preselectedMachineId,
+  onRequestConfirmation,
+  onSavedSuccess,
+}) => {
+  const [selectedCusID, setSelectedCusID] = useState<string>('');
+  const [selectedMachineID, setSelectedMachineID] = useState<string>('');
+  const [machineQuery, setMachineQuery] = useState<string>('');
+
+  const [pmDate, setPmDate] = useState<string>(getTodayISO());
+  const [pmType, setPmType] = useState<string>('PM ตามรอบปกติ');
+  const [attn, setAttn] = useState<string>('');
+  const [term, setTerm] = useState<string>('');
+  const [totalHrs, setTotalHrs] = useState<string>('');
+  const [loadHrs, setLoadHrs] = useState<string>('');
+  const [technician, setTechnician] = useState<string>(
+    users[0]?.users || defaultTechnician
+  );
+  const [isCustomTechnician, setIsCustomTechnician] = useState<boolean>(false);
+  const [overallResult, setOverallResult] = useState<OverallPMResult>('PASS');
+  const [findings, setFindings] = useState<string>('');
+  const [actionTaken, setActionTaken] = useState<string>('');
+  const [nextPMDate, setNextPMDate] = useState<string>(addDaysISO(getTodayISO(), 90));
+  const [signatureName, setSignatureName] = useState<string>('');
+  const [expandedNotes, setExpandedNotes] = useState<Record<number, boolean>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [savedBanner, setSavedBanner] = useState<string | null>(null);
+
+  // Merge Google Sheet checklist rows with MCE structured measurement specs
+  const resolvedRows: ResolvedChecklistRow[] = useMemo(() => {
+    const source = checklists.length > 0 ? checklists : [];
+    if (source.length === 0) {
+      return MCE_CHECKLIST_SPECS.map((s) => ({
+        templateId: s.templateId,
+        order: s.order,
+        category: s.category,
+        itemName: s.itemName,
+        spec: s,
+      }));
+    }
+
+    return source.map((item, idx) => {
+      const order = item.ItemOrder || idx + 1;
+      const spec = MCE_SPEC_BY_ID.get(item.TemplateID) ?? MCE_SPEC_BY_ORDER.get(order);
+      return {
+        templateId: item.TemplateID || `ITEM-${order}`,
+        order,
+        category: item.Category,
+        itemName: item.ItemName,
+        spec,
+      };
+    });
+  }, [checklists]);
+
+  const [checkEntries, setCheckEntries] = useState<PMCheckItemEntry[]>([]);
+
+  useEffect(() => {
+    setCheckEntries(
+      resolvedRows.map((row) => ({
+        templateId: row.templateId,
+        order: row.order,
+        category: row.category,
+        itemName: row.itemName,
+        result: 'PASS',
+        selectedChoice: row.spec?.passLabel ?? 'O.K.',
+        measurements: {},
+        note: '',
+      }))
+    );
+  }, [resolvedRows]);
+
+  useEffect(() => {
+    if (users.length > 0 && !isCustomTechnician) {
+      const stillValid = users.some((u) => u.users === technician);
+      if (!stillValid) {
+        const matchedDefault = users.find(
+          (u) => u.users.toLowerCase() === defaultTechnician.toLowerCase()
+        );
+        setTechnician(matchedDefault?.users ?? users[0].users);
+      }
+    }
+  }, [users, defaultTechnician, isCustomTechnician, technician]);
+
+  useEffect(() => {
+    if (preselectedMachineId) {
+      const m = machines.find((x) => x.MachineID === preselectedMachineId);
+      if (m) {
+        setSelectedCusID(m.CusID);
+        setSelectedMachineID(m.MachineID);
+        setNextPMDate(addDaysISO(pmDate, m.PMCycleDays || 90));
+      }
+    }
+  }, [preselectedMachineId, machines]);
+
+  const customerMap = useMemo(
+    () => new Map(customers.map((c) => [c.CusID, c])),
+    [customers]
+  );
+
+  const filteredMachines = useMemo(() => {
+    const q = machineQuery.trim().toLowerCase();
+    return machines.filter((m) => {
+      if (selectedCusID && m.CusID !== selectedCusID) return false;
+      if (!q) return true;
+      const cus = customerMap.get(m.CusID);
+      return (
+        m.MachineID.toLowerCase().includes(q) ||
+        m.MachineName.toLowerCase().includes(q) ||
+        m.SerialNo.toLowerCase().includes(q) ||
+        m.Model.toLowerCase().includes(q) ||
+        (cus?.CusName.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [machines, selectedCusID, machineQuery, customerMap]);
+
+  const selectedMachine = machines.find((m) => m.MachineID === selectedMachineID);
+  const selectedCustomer = selectedMachine
+    ? customerMap.get(selectedMachine.CusID)
+    : selectedCusID
+    ? customerMap.get(selectedCusID)
+    : undefined;
+
+  const handleSelectMachine = (machine: Machine) => {
+    setSelectedMachineID(machine.MachineID);
+    setSelectedCusID(machine.CusID);
+    setNextPMDate(addDaysISO(pmDate, machine.PMCycleDays || 90));
+    setFormError(null);
+  };
+
+  const handleDateChange = (newDate: string) => {
+    setPmDate(newDate);
+    if (selectedMachine) {
+      setNextPMDate(addDaysISO(newDate, selectedMachine.PMCycleDays || 90));
+    }
+  };
+
+  const updateCheckResult = (
+    idx: number,
+    result: CheckItemResult,
+    choiceLabel: string
+  ) => {
+    setCheckEntries((prev) => {
+      const updated = prev.map((entry, i) =>
+        i === idx ? { ...entry, result, selectedChoice: choiceLabel } : entry
+      );
+      if (result === 'FIX' && overallResult === 'PASS') {
+        setOverallResult('FIX_REQUIRED');
+      }
+      return updated;
+    });
+  };
+
+  const updateMeasurement = (idx: number, fieldKey: string, value: string) => {
+    setCheckEntries((prev) =>
+      prev.map((entry, i) =>
+        i === idx
+          ? {
+              ...entry,
+              measurements: {
+                ...(entry.measurements ?? {}),
+                [fieldKey]: value,
+              },
+            }
+          : entry
+      )
+    );
+  };
+
+  const updateCheckItemNote = (idx: number, note: string) => {
+    setCheckEntries((prev) =>
+      prev.map((entry, i) => (i === idx ? { ...entry, note } : entry))
+    );
+  };
+
+  const markAllPass = () => {
+    setCheckEntries((prev) =>
+      prev.map((e, i) => ({
+        ...e,
+        result: 'PASS',
+        selectedChoice: resolvedRows[i]?.spec?.passLabel ?? 'O.K.',
+      }))
+    );
+    if (overallResult === 'FIX_REQUIRED') {
+      setOverallResult('PASS');
+    }
+  };
+
+  const groupedChecklist = useMemo(() => {
+    const groups: Array<{
+      category: string;
+      items: Array<{ entry: PMCheckItemEntry; row: ResolvedChecklistRow; index: number }>;
+    }> = [];
+    checkEntries.forEach((entry, index) => {
+      const row = resolvedRows[index];
+      if (!row) return;
+      let group = groups.find((g) => g.category === entry.category);
+      if (!group) {
+        group = { category: entry.category, items: [] };
+        groups.push(group);
+      }
+      group.items.push({ entry, row, index });
+    });
+    return groups;
+  }, [checkEntries, resolvedRows]);
+
+  const passCount = checkEntries.filter((e) => e.result === 'PASS').length;
+  const fixCount = checkEntries.filter((e) => e.result === 'FIX').length;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setSavedBanner(null);
+
+    if (!selectedMachine) {
+      setFormError('กรุณาเลือกเครื่องจักรที่ต้องการตรวจเช็ก PM');
+      return;
+    }
+    if (!technician.trim()) {
+      setFormError('กรุณาระบุชื่อช่างผู้ตรวจเช็ก');
+      return;
+    }
+
+    const logId = `PM-${pmDate.replace(/-/g, '')}-${String(
+      Math.floor(100 + Math.random() * 900)
+    )}`;
+    const meterSummary = [
+      totalHrs.trim() ? `Total: ${totalHrs.trim()} Hrs` : '',
+      loadHrs.trim() ? `Load: ${loadHrs.trim()} Hrs` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const resultLabel =
+      overallResult === 'PASS'
+        ? 'ผ่านเกณฑ์ปกติ'
+        : overallResult === 'FIX_REQUIRED'
+        ? 'ต้องแก้ไขเพิ่มเติม'
+        : 'ไม่ผ่าน — ระงับใช้งาน';
+
+    onRequestConfirmation({
+      title: 'ยืนยันการบันทึกใบงานตรวจเช็ก PM',
+      description:
+        'ระบบจะบันทึกข้อมูล 32 รายการตรวจเช็กและค่าที่วัดได้ลงใน Google Sheets พร้อมอัปเดตวันครบกำหนด PM ถัดไปของเครื่องจักร',
+      sheetTabSummary: `แท็บ: ${meta.tabs.logs} และ ${meta.tabs.machines}`,
+      details: [
+        { label: 'เลขที่ใบงาน', value: logId },
+        {
+          label: 'เครื่องจักร',
+          value: `${selectedMachine.MachineID} · ${selectedMachine.Model || selectedMachine.MachineName}`,
+        },
+        {
+          label: 'ลูกค้า',
+          value: selectedCustomer ? selectedCustomer.CusName : selectedMachine.CusID,
+        },
+        { label: 'ชั่วโมงเครื่อง', value: meterSummary || '—' },
+        {
+          label: 'สรุปผลตรวจ',
+          value: `${resultLabel} (O.K. ${passCount} · แก้ไข/เปลี่ยน ${fixCount})`,
+        },
+        { label: 'กำหนด PM ถัดไป', value: formatThaiDate(nextPMDate) },
+      ],
+      confirmLabel: 'ยืนยันบันทึกลง Google Sheets',
+      onConfirm: async () => {
+        await submitPMLogAndSyncMachine(
+          meta,
+          {
+            LogID: logId,
+            Timestamp: new Date().toLocaleString('th-TH'),
+            PMDate: pmDate,
+            MachineID: selectedMachine.MachineID,
+            CusID: selectedMachine.CusID,
+            Technician: technician.trim(),
+            PMType: pmType,
+            OverallResult: overallResult,
+            CheckItemsJSON: JSON.stringify(checkEntries),
+            MeterReading: meterSummary,
+            Findings: findings.trim(),
+            ActionTaken: actionTaken.trim(),
+            NextPMDate: nextPMDate,
+            SignatureName: signatureName.trim(),
+            ATTN: attn.trim(),
+            Term: term.trim(),
+            TotalHrs: totalHrs.trim(),
+            LoadHrs: loadHrs.trim(),
+          },
+          selectedMachine
+        );
+        await onSavedSuccess();
+        setSavedBanner(
+          `บันทึกใบงาน ${logId} สำหรับเครื่อง ${selectedMachine.MachineID} ลง Google Sheets เรียบร้อยแล้ว`
+        );
+        setFindings('');
+        setActionTaken('');
+        setTotalHrs('');
+        setLoadHrs('');
+      },
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6 pb-24 lg:pb-8 max-w-5xl mx-auto">
+      {savedBanner && (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center gap-2.5">
+          <Check className="w-4 h-4 shrink-0" />
+          <span>{savedBanner}</span>
+        </div>
+      )}
+
+      {formError && (
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
+          {formError}
+        </div>
+      )}
+
+      {/* Section 1: Customer & Machine */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              1. เลือกลูกค้าและเครื่องจักร (CUSTOMER / MACHINE)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              กรองตามบริษัทลูกค้า หรือค้นหารหัสเครื่อง Model / Serial No.
+            </p>
+          </div>
+          {selectedMachine && (
+            <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
+              เลือกแล้ว: {selectedMachine.MachineID}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">ลูกค้า</label>
+            <select
+              value={selectedCusID}
+              onChange={(e) => {
+                setSelectedCusID(e.target.value);
+                setSelectedMachineID('');
+              }}
+              className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              <option value="">ลูกค้าทั้งหมด ({customers.length})</option>
+              {customers.map((c) => (
+                <option key={c.CusID + c.rowNumber} value={c.CusID}>
+                  {c.CusID} — {c.CusName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">ค้นหาเครื่องจักร</label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={machineQuery}
+                onChange={(e) => setMachineQuery(e.target.value)}
+                placeholder="พิมพ์รหัส, Model (เช่น SK.24), หรือ Serial No..."
+                className="w-full h-11 pl-9 pr-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto pr-0.5">
+          {filteredMachines.length === 0 ? (
+            <div className="col-span-full py-6 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+              ไม่พบเครื่องจักรที่ตรงกับเงื่อนไข
+            </div>
+          ) : (
+            filteredMachines.map((m) => {
+              const cus = customerMap.get(m.CusID);
+              const isSelected = m.MachineID === selectedMachineID;
+              return (
+                <button
+                  key={m.MachineID + m.rowNumber}
+                  type="button"
+                  onClick={() => handleSelectMachine(m)}
+                  className={`text-left p-3.5 rounded-lg border transition-colors min-h-[64px] ${
+                    isSelected
+                      ? 'bg-blue-50/70 border-blue-600 ring-1 ring-blue-600'
+                      : 'bg-white border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+                      {m.MachineID} {m.Brand ? `· ${m.Brand}` : ''}
+                    </span>
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      รอบ {m.PMCycleDays} วัน
+                    </span>
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900 mt-0.5 truncate">
+                    {m.MachineName}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5 truncate">
+                    {cus ? cus.CusName : m.CusID}
+                    {m.SerialNo ? ` · S/N: ${m.SerialNo}` : ''}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* Selected Machine & Customer Nameplate Info */}
+        {(selectedCustomer || selectedMachine) && (
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 space-y-2">
+            {selectedCustomer && (
+              <div className="space-y-1">
+                <div className="font-semibold text-slate-900">
+                  CUSTOMER: {selectedCustomer.CusID} · {selectedCustomer.CusName}
+                </div>
+                {selectedCustomer.Address && (
+                  <div className="flex items-start gap-1.5 text-slate-600">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                    <span>{selectedCustomer.Address}</span>
+                  </div>
+                )}
+                {selectedCustomer.Tel && (
+                  <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <a href={`tel:${selectedCustomer.Tel}`} className="text-blue-700 underline">
+                      {selectedCustomer.Tel}
+                    </a>
+                    {selectedCustomer.Tel2 && <span>/ {selectedCustomer.Tel2}</span>}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {selectedMachine && (
+              <div className="pt-2 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono tabular-nums">
+                <div>
+                  <span className="text-slate-400 block text-[10px]">BRAND</span>
+                  <span className="font-semibold text-slate-900">{selectedMachine.Brand || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">MODEL</span>
+                  <span className="font-semibold text-slate-900">{selectedMachine.Model || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">SERIAL No.</span>
+                  <span className="font-semibold text-slate-900">{selectedMachine.SerialNo || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">PART No.</span>
+                  <span className="font-semibold text-slate-900">{selectedMachine.PartNo || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">POWER / VOLT</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedMachine.PowerKW ? `${selectedMachine.PowerKW} kW` : '—'}
+                    {selectedMachine.VoltageV ? ` · ${selectedMachine.VoltageV}V` : ''}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">PRESSURE</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedMachine.PressureBar ? `${selectedMachine.PressureBar} BAR` : '—'}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Section 2: MCE Header Info & Running Hours */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+        <div className="pb-3 border-b border-slate-200">
+          <h2 className="text-base font-semibold text-slate-900">
+            2. ข้อมูลหน้างานและชั่วโมงการทำงาน (TOTAL / LOAD Hrs.)
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">วันที่ตรวจ (DATE)</label>
+            <input
+              type="date"
+              value={pmDate}
+              onChange={(e) => handleDateChange(e.target.value)}
+              required
+              className="w-full h-11 px-3 text-sm tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">ATTN (ผู้ติดต่อ)</label>
+            <input
+              type="text"
+              value={attn}
+              onChange={(e) => setAttn(e.target.value)}
+              placeholder="ชื่อผู้ติดต่อฝั่งลูกค้า"
+              className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">TERM (งวดที่)</label>
+            <input
+              type="text"
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              placeholder="เช่น 11/12"
+              className="w-full h-11 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">ประเภทงาน</label>
+            <select
+              value={pmType}
+              onChange={(e) => setPmType(e.target.value)}
+              className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              <option value="PM ตามรอบปกติ">PM ตามรอบปกติ</option>
+              <option value="PM ประจำเดือน">PM ประจำเดือน</option>
+              <option value="PM ประจำปี / Overhaul">PM ประจำปี / Overhaul</option>
+              <option value="ตรวจเช็กหลังซ่อม">ตรวจเช็กหลังซ่อม</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">TOTAL Hrs.</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={totalHrs}
+              onChange={(e) => setTotalHrs(e.target.value)}
+              placeholder="เช่น 92673"
+              className="w-full h-11 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">LOAD Hrs.</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={loadHrs}
+              onChange={(e) => setLoadHrs(e.target.value)}
+              placeholder="เช่น 63944"
+              className="w-full h-11 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 lg:col-span-2">
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              ช่างผู้ตรวจเช็ก (จากคอลัมน์ users) *
+            </label>
+            {users.length > 0 && !isCustomTechnician ? (
+              <select
+                value={users.some((u) => u.users === technician) ? technician : '__custom__'}
+                onChange={(e) => {
+                  if (e.target.value === '__custom__') {
+                    setIsCustomTechnician(true);
+                    setTechnician('');
+                  } else {
+                    setTechnician(e.target.value);
+                  }
+                }}
+                required
+                className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                {users.map((u) => (
+                  <option key={u.UserID + u.rowNumber} value={u.users}>
+                    {u.users}
+                    {u.Role ? ` (${u.Role})` : ''}
+                  </option>
+                ))}
+                <option value="__custom__">+ ระบุชื่อช่างอื่นเอง...</option>
+              </select>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={technician}
+                  onChange={(e) => setTechnician(e.target.value)}
+                  required
+                  placeholder="ชื่อช่าง / วิศวกร"
+                  className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+                {users.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCustomTechnician(false);
+                      setTechnician(users[0].users);
+                    }}
+                    className="h-11 px-3 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                  >
+                    เลือกจากรายการ
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Section 3: MCE 32-Item Touch Checklist with Inline Measurements */}
+      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              3. รายการตรวจเช็กมาตรฐาน MCE ({checkEntries.length} หัวข้อ)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              ปกติ/ผ่าน {passCount} · แก้ไข/เปลี่ยน {fixCount} · N/A{' '}
+              {checkEntries.length - passCount - fixCount}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={markAllPass}
+            className="min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+          >
+            <CheckCheck className="w-4 h-4 text-emerald-700" />
+            <span>ติ๊ก O.K. ทั้งหมด</span>
+          </button>
+        </div>
+
+        <div className="divide-y divide-slate-200">
+          {groupedChecklist.map((group) => (
+            <div key={group.category}>
+              <div className="px-4 sm:px-6 py-2.5 bg-slate-100/80 border-b border-slate-200 text-xs font-semibold text-slate-700">
+                {group.category}
+              </div>
+
+              <div className="divide-y divide-slate-200">
+                {group.items.map(({ entry, row, index }) => {
+                  const passLabel = row.spec?.passLabel ?? 'O.K.';
+                  const altLabel = row.spec?.altLabel ?? 'แก้ไข';
+                  const fields = row.spec?.fields ?? [];
+                  const showNote =
+                    Boolean(expandedNotes[index]) ||
+                    entry.result === 'FIX' ||
+                    Boolean(entry.note);
+
+                  return (
+                    <div key={entry.templateId + index} className="p-4 sm:px-6 space-y-3">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums pt-0.5 w-6 shrink-0">
+                            {row.order}.
+                          </span>
+                          <div className="text-sm font-medium text-slate-900 leading-snug">
+                            {entry.itemName}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div
+                            className="grid grid-cols-3 gap-1.5 flex-1 sm:flex-none"
+                            role="group"
+                            aria-label={entry.itemName}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => updateCheckResult(index, 'PASS', passLabel)}
+                              className={`min-h-[44px] lg:min-h-[38px] px-3 sm:px-4 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
+                                entry.result === 'PASS'
+                                  ? 'bg-emerald-700 border-emerald-700 text-white'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                              <span>{passLabel}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => updateCheckResult(index, 'FIX', altLabel)}
+                              className={`min-h-[44px] lg:min-h-[38px] px-3 sm:px-4 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
+                                entry.result === 'FIX'
+                                  ? 'bg-amber-600 border-amber-600 text-white'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <Wrench className="w-3.5 h-3.5 shrink-0" />
+                              <span>{altLabel}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => updateCheckResult(index, 'NA', 'N/A')}
+                              className={`min-h-[44px] lg:min-h-[38px] px-3 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center whitespace-nowrap ${
+                                entry.result === 'NA'
+                                  ? 'bg-slate-700 border-slate-700 text-white'
+                                  : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              <span>N/A</span>
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedNotes((prev) => ({ ...prev, [index]: !prev[index] }))
+                            }
+                            title="เพิ่มหมายเหตุ"
+                            className={`min-h-[44px] lg:min-h-[38px] min-w-[40px] flex items-center justify-center rounded-lg border transition-colors ${
+                              showNote
+                                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                                : 'border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <MessageSquarePlus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Structured Measurements for this item */}
+                      {fields.length > 0 && (
+                        <div className="sm:pl-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                          {fields.map((field) => {
+                            const val = entry.measurements?.[field.key] ?? '';
+                            return (
+                              <div key={field.key} className="space-y-1">
+                                <label className="block text-[11px] font-medium text-slate-500 truncate">
+                                  {field.label} {field.unit ? `(${field.unit})` : ''}
+                                </label>
+                                {field.type === 'select' ? (
+                                  <select
+                                    value={val}
+                                    onChange={(e) =>
+                                      updateMeasurement(index, field.key, e.target.value)
+                                    }
+                                    className="w-full h-10 px-2.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                                  >
+                                    {(field.options ?? []).map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt || '-- เลือก --'}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <div className="relative flex items-center">
+                                    <input
+                                      type="text"
+                                      value={val}
+                                      onChange={(e) =>
+                                        updateMeasurement(index, field.key, e.target.value)
+                                      }
+                                      placeholder={field.placeholder ?? ''}
+                                      className="w-full h-10 px-2.5 text-xs font-mono tabular-nums bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Note input */}
+                      {showNote && (
+                        <div className="sm:pl-8">
+                          <input
+                            type="text"
+                            value={entry.note}
+                            onChange={(e) => updateCheckItemNote(index, e.target.value)}
+                            placeholder={
+                              row.spec?.notePlaceholder ??
+                              'หมายเหตุเพิ่มเติม (เช่น ชั่วโมงคงเหลือ, เป่าฝุ่น, เปลี่ยนอะไหล่)'
+                            }
+                            className="w-full h-10 px-3 text-xs bg-amber-50/40 border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 4: RECOMMEND, Summary & Signatures */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+        <div className="pb-3 border-b border-slate-200">
+          <h2 className="text-base font-semibold text-slate-900">
+            4. คำแนะนำ (RECOMMEND) และสรุปผลการตรวจ
+          </h2>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-2">สรุปผลสภาพเครื่องจักร</label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setOverallResult('PASS')}
+              className={`min-h-[48px] px-4 py-2.5 rounded-lg border text-sm font-semibold transition-colors text-center ${
+                overallResult === 'PASS'
+                  ? 'bg-emerald-700 border-emerald-700 text-white'
+                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              ผ่านเกณฑ์ปกติ (พร้อมใช้งาน)
+            </button>
+            <button
+              type="button"
+              onClick={() => setOverallResult('FIX_REQUIRED')}
+              className={`min-h-[48px] px-4 py-2.5 rounded-lg border text-sm font-semibold transition-colors text-center ${
+                overallResult === 'FIX_REQUIRED'
+                  ? 'bg-amber-600 border-amber-600 text-white'
+                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              ต้องติดตาม / แนะนำแก้ไขเพิ่มเติม
+            </button>
+            <button
+              type="button"
+              onClick={() => setOverallResult('STOP_USE')}
+              className={`min-h-[48px] px-4 py-2.5 rounded-lg border text-sm font-semibold transition-colors text-center ${
+                overallResult === 'STOP_USE'
+                  ? 'bg-red-700 border-red-700 text-white'
+                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              ไม่ผ่าน — ระงับการใช้งาน
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              RECOMMEND (คำแนะนำ / ข้อเสนอแนะหน้างาน)
+            </label>
+            <textarea
+              rows={3}
+              value={findings}
+              onChange={(e) => setFindings(e.target.value)}
+              placeholder="เช่น ทำการเช็ดทำความสะอาด Air con / เสนอเปลี่ยนไส้กรองรอบหน้า"
+              className="w-full p-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              การดำเนินการแก้ไข / อะไหล่ที่ใช้ในการ PM ครั้งนี้
+            </label>
+            <textarea
+              rows={3}
+              value={actionTaken}
+              onChange={(e) => setActionTaken(e.target.value)}
+              placeholder="เช่น เป่าฝุ่น Cooler, เช็กความตึงสายพาน, ตรวจแรงดันไฟฟ้า"
+              className="w-full p-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              กำหนดวัน PM ครั้งถัดไป
+            </label>
+            <input
+              type="date"
+              value={nextPMDate}
+              onChange={(e) => setNextPMDate(e.target.value)}
+              required
+              className="w-full h-11 px-3 text-sm tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Customer Signature (ชื่อผู้ลงนามฝั่งลูกค้า)
+            </label>
+            <input
+              type="text"
+              value={signatureName}
+              onChange={(e) => setSignatureName(e.target.value)}
+              placeholder="ชื่อผู้รับรองงานฝั่งลูกค้า"
+              className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+          </div>
+        </div>
+
+        <div className="pt-2 flex flex-col sm:flex-row sm:justify-end">
+          <button
+            type="submit"
+            className="w-full sm:w-auto min-h-[48px] px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <ClipboardCheck className="w-4 h-4" />
+            <span>บันทึกใบงาน PM ลง Google Sheets</span>
+          </button>
+        </div>
+      </section>
+    </form>
+  );
+};
