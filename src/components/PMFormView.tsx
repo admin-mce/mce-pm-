@@ -453,7 +453,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                 type="text"
                 value={machineQuery}
                 onChange={(e) => setMachineQuery(e.target.value)}
-                placeholder="พิมพ์รหัส, Model (เช่น SK.24), หรือ Serial No..."
                 className="w-full h-11 pl-9 pr-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
@@ -590,7 +589,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               type="text"
               value={attn}
               onChange={(e) => setAttn(e.target.value)}
-              placeholder="ชื่อผู้ติดต่อฝั่งลูกค้า"
               className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
@@ -601,7 +599,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               type="text"
               value={term}
               onChange={(e) => setTerm(e.target.value)}
-              placeholder="เช่น 11/12"
               className="w-full h-11 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
@@ -627,7 +624,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               inputMode="numeric"
               value={totalHrs}
               onChange={(e) => setTotalHrs(e.target.value)}
-              placeholder="เช่น 92673"
               className="w-full h-11 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
@@ -639,7 +635,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               inputMode="numeric"
               value={loadHrs}
               onChange={(e) => setLoadHrs(e.target.value)}
-              placeholder="เช่น 63944"
               className="w-full h-11 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
@@ -677,7 +672,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                   value={technician}
                   onChange={(e) => setTechnician(e.target.value)}
                   required
-                  placeholder="ชื่อช่าง / วิศวกร"
                   className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
                 {users.length > 0 && (
@@ -844,7 +838,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                                       onChange={(e) =>
                                         updateMeasurement(index, field.key, e.target.value)
                                       }
-                                      placeholder={field.placeholder ?? ''}
                                       className="w-full h-10 px-2.5 text-xs font-mono tabular-nums bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
                                     />
                                   </div>
@@ -862,10 +855,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                             type="text"
                             value={entry.note}
                             onChange={(e) => updateCheckItemNote(index, e.target.value)}
-                            placeholder={
-                              row.spec?.notePlaceholder ??
-                              'หมายเหตุเพิ่มเติม (เช่น ชั่วโมงคงเหลือ, เป่าฝุ่น, เปลี่ยนอะไหล่)'
-                            }
                             className="w-full h-10 px-3 text-xs bg-amber-50/40 border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
                           />
                         </div>
@@ -935,7 +924,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               rows={3}
               value={findings}
               onChange={(e) => setFindings(e.target.value)}
-              placeholder="เช่น ทำการเช็ดทำความสะอาด Air con / เสนอเปลี่ยนไส้กรองรอบหน้า"
               className="w-full p-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
@@ -948,7 +936,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               rows={3}
               value={actionTaken}
               onChange={(e) => setActionTaken(e.target.value)}
-              placeholder="เช่น เป่าฝุ่น Cooler, เช็กความตึงสายพาน, ตรวจแรงดันไฟฟ้า"
               className="w-full p-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
@@ -976,7 +963,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               type="text"
               value={signatureName}
               onChange={(e) => setSignatureName(e.target.value)}
-              placeholder="ชื่อผู้รับรองงานฝั่งลูกค้า"
               className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
