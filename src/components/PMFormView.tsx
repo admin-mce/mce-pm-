@@ -25,8 +25,10 @@ import {
   PMCheckItemEntry,
   SpreadsheetMeta,
   TechUser,
+  UserAccessContext,
 } from '../types/pm';
 import { submitPMLogAndSyncMachine } from '../services/sheetsApi';
+import { doesMachineBelongToUser } from '../utils/access';
 import { addDaysISO, formatThaiDate, getTodayISO } from '../utils/date';
 
 interface PMFormViewProps {
@@ -35,6 +37,7 @@ interface PMFormViewProps {
   machines: Machine[];
   checklists: ChecklistTemplateItem[];
   users: TechUser[];
+  access: UserAccessContext;
   defaultTechnician: string;
   preselectedMachineId?: string | null;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
@@ -55,6 +58,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   machines,
   checklists,
   users,
+  access,
   defaultTechnician,
   preselectedMachineId,
   onRequestConfirmation,
@@ -63,6 +67,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const [selectedCusID, setSelectedCusID] = useState<string>('');
   const [selectedMachineID, setSelectedMachineID] = useState<string>('');
   const [machineQuery, setMachineQuery] = useState<string>('');
+  const [showAllMachinesForTech, setShowAllMachinesForTech] = useState<boolean>(false);
 
   const [pmDate, setPmDate] = useState<string>(getTodayISO());
   const [pmType, setPmType] = useState<string>('PM ตามรอบปกติ');
@@ -127,6 +132,10 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   }, [resolvedRows]);
 
   useEffect(() => {
+    if (access.matchedUser && !isCustomTechnician) {
+      setTechnician(access.matchedUser.users);
+      return;
+    }
     if (users.length > 0 && !isCustomTechnician) {
       const stillValid = users.some((u) => u.users === technician);
       if (!stillValid) {
@@ -136,7 +145,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         setTechnician(matchedDefault?.users ?? users[0].users);
       }
     }
-  }, [users, defaultTechnician, isCustomTechnician, technician]);
+  }, [access.matchedUser, users, defaultTechnician, isCustomTechnician, technician]);
 
   useEffect(() => {
     if (preselectedMachineId) {
@@ -157,6 +166,14 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const filteredMachines = useMemo(() => {
     const q = machineQuery.trim().toLowerCase();
     return machines.filter((m) => {
+      if (
+        !access.isAdmin &&
+        !showAllMachinesForTech &&
+        !preselectedMachineId &&
+        !doesMachineBelongToUser(m, access)
+      ) {
+        return false;
+      }
       if (selectedCusID && m.CusID !== selectedCusID) return false;
       if (!q) return true;
       const cus = customerMap.get(m.CusID);
@@ -168,7 +185,15 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         (cus?.CusName.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [machines, selectedCusID, machineQuery, customerMap]);
+  }, [
+    machines,
+    access,
+    showAllMachinesForTech,
+    preselectedMachineId,
+    selectedCusID,
+    machineQuery,
+    customerMap,
+  ]);
 
   const selectedMachine = machines.find((m) => m.MachineID === selectedMachineID);
   const selectedCustomer = selectedMachine
@@ -380,11 +405,24 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               กรองตามบริษัทลูกค้า หรือค้นหารหัสเครื่อง Model / Serial No.
             </p>
           </div>
-          {selectedMachine && (
-            <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
-              เลือกแล้ว: {selectedMachine.MachineID}
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {!access.isAdmin && (
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showAllMachinesForTech}
+                  onChange={(e) => setShowAllMachinesForTech(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-blue-700"
+                />
+                <span>แสดงเครื่องจักรทั้งหมด</span>
+              </label>
+            )}
+            {selectedMachine && (
+              <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
+                เลือกแล้ว: {selectedMachine.MachineID}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

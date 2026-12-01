@@ -15,8 +15,11 @@ import {
   MachineStatus,
   PMLog,
   SpreadsheetMeta,
+  TechUser,
+  UserAccessContext,
 } from '../types/pm';
 import { deleteSheetRow, saveMachine } from '../services/sheetsApi';
+import { doesMachineBelongToUser } from '../utils/access';
 import { addDaysISO, diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
 
@@ -25,6 +28,8 @@ interface MachinesViewProps {
   customers: Customer[];
   machines: Machine[];
   logs: PMLog[];
+  users: TechUser[];
+  access: UserAccessContext;
   onStartPMForMachine: (machineId: string) => void;
   onViewLog: (log: PMLog) => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
@@ -38,6 +43,8 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   customers,
   machines,
   logs,
+  users,
+  access,
   onStartPMForMachine,
   onViewLog,
   onRequestConfirmation,
@@ -46,6 +53,8 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   const [query, setQuery] = useState('');
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [customerFilter, setCustomerFilter] = useState('');
+  const [techFilter, setTechFilter] = useState('');
+  const [showAllForTech, setShowAllForTech] = useState(false);
 
   const [editingMachine, setEditingMachine] = useState<Machine | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -67,6 +76,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   const [fPowerKW, setFPowerKW] = useState('');
   const [fVoltageV, setFVoltageV] = useState('400');
   const [fPressureBar, setFPressureBar] = useState('8.0');
+  const [fAssignedTech, setFAssignedTech] = useState('');
 
   const customerMap = useMemo(
     () => new Map(customers.map((c) => [c.CusID, c])),
@@ -76,6 +86,18 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   const filteredMachines = useMemo(() => {
     const q = query.trim().toLowerCase();
     return machines.filter((m) => {
+      if (!access.isAdmin && !showAllForTech && !doesMachineBelongToUser(m, access)) {
+        return false;
+      }
+      if (access.isAdmin && techFilter) {
+        if (techFilter === '__unassigned__' && (m.AssignedTech ?? '').trim()) return false;
+        if (
+          techFilter !== '__unassigned__' &&
+          (m.AssignedTech ?? '').trim().toLowerCase() !== techFilter.toLowerCase()
+        ) {
+          return false;
+        }
+      }
       if (customerFilter && m.CusID !== customerFilter) return false;
       const diff = diffDaysFromToday(m.NextPMDate);
       if (filterTab === 'due' && !(diff === null || diff <= 14)) return false;
@@ -90,10 +112,20 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
         m.Model.toLowerCase().includes(q) ||
         m.SerialNo.toLowerCase().includes(q) ||
         m.Location.toLowerCase().includes(q) ||
+        (m.AssignedTech ?? '').toLowerCase().includes(q) ||
         (cus?.CusName.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [machines, customerFilter, filterTab, query, customerMap]);
+  }, [
+    machines,
+    access,
+    showAllForTech,
+    techFilter,
+    customerFilter,
+    filterTab,
+    query,
+    customerMap,
+  ]);
 
   const openAddModal = () => {
     const nextIdx = machines.length + 1;
@@ -114,6 +146,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
     setFPowerKW('');
     setFVoltageV('400');
     setFPressureBar('8.0');
+    setFAssignedTech('');
     setIsModalOpen(true);
   };
 
@@ -134,6 +167,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
     setFPowerKW(m.PowerKW ?? '');
     setFVoltageV(m.VoltageV ?? '');
     setFPressureBar(m.PressureBar ?? '');
+    setFAssignedTech(m.AssignedTech ?? '');
     setIsModalOpen(true);
   };
 
@@ -154,6 +188,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
         { label: 'ชื่อเครื่องจักร', value: fMachineName.trim() },
         { label: 'ลูกค้า', value: cus ? `${cus.CusID} · ${cus.CusName}` : fCusID },
         { label: 'Serial No.', value: fSerialNo.trim() },
+        { label: 'ผู้รับผิดชอบ', value: fAssignedTech.trim() || 'ยังไม่ระบุ' },
         { label: 'รอบ PM', value: `ทุก ${cycle} วัน (ถัดไป ${formatThaiDate(fNextPMDate)})` },
       ],
       confirmLabel: isEdit ? 'บันทึกการแก้ไข' : 'เพิ่มเครื่องจักร',
@@ -176,6 +211,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
             PowerKW: fPowerKW.trim(),
             VoltageV: fVoltageV.trim(),
             PressureBar: fPressureBar.trim(),
+            AssignedTech: fAssignedTech.trim(),
           },
           editingMachine?.rowNumber
         );
@@ -232,7 +268,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
             <select
               value={customerFilter}
               onChange={(e) => setCustomerFilter(e.target.value)}
-              className="h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 sm:w-64"
+              className="h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 sm:w-56"
             >
               <option value="">ทุกลูกค้า ({customers.length})</option>
               {customers.map((c) => (
@@ -241,16 +277,44 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                 </option>
               ))}
             </select>
+
+            {access.isAdmin && (
+              <select
+                value={techFilter}
+                onChange={(e) => setTechFilter(e.target.value)}
+                className="h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 sm:w-52"
+              >
+                <option value="">ผู้รับผิดชอบทั้งหมด</option>
+                {users.map((u) => (
+                  <option key={u.UserID + u.rowNumber} value={u.users}>
+                    {u.users}
+                  </option>
+                ))}
+                <option value="__unassigned__">ยังไม่ระบุช่าง</option>
+              </select>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>เพิ่มเครื่องจักร</span>
-          </button>
+          {access.isAdmin ? (
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>เพิ่มเครื่องจักร</span>
+            </button>
+          ) : (
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none min-h-[44px]">
+              <input
+                type="checkbox"
+                checked={showAllForTech}
+                onChange={(e) => setShowAllForTech(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-blue-700"
+              />
+              <span>แสดงเครื่องจักรทั้งหมดในบริษัท</span>
+            </label>
+          )}
         </div>
 
         {/* Segmented filter tabs */}
@@ -283,14 +347,16 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
       {filteredMachines.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
           <p className="text-sm text-slate-600">ไม่พบข้อมูลเครื่องจักรตามตัวกรองที่เลือก</p>
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            <span>เพิ่มเครื่องจักรใหม่</span>
-          </button>
+          {access.isAdmin && (
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              <span>เพิ่มเครื่องจักรใหม่</span>
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -321,7 +387,9 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                         </td>
                         <td className="py-3 px-4">
                           <div className="text-slate-900">{cus ? cus.CusName : m.CusID}</div>
-                          <div className="text-xs text-slate-500">{m.Location || '—'}</div>
+                          <div className="text-xs text-slate-500">
+                            {m.Location || '—'} · ผู้รับผิดชอบ: {m.AssignedTech || 'ยังไม่ระบุ'}
+                          </div>
                         </td>
                         <td className="py-3 px-4 text-xs">
                           <div className="text-slate-800">{m.Model || '—'}</div>
@@ -354,22 +422,26 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                             >
                               <History className="w-4 h-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(m)}
-                              title="แก้ไข"
-                              className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMachine(m)}
-                              title="ลบ"
-                              className="p-2 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {access.isAdmin && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(m)}
+                                  title="แก้ไข"
+                                  className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMachine(m)}
+                                  title="ลบ"
+                                  className="p-2 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -401,6 +473,9 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                         {cus ? cus.CusName : m.CusID}
                         {m.Location ? ` · ${m.Location}` : ''}
                       </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        ผู้รับผิดชอบ: {m.AssignedTech || 'ยังไม่ระบุ'}
+                      </div>
                     </div>
                   </div>
 
@@ -422,19 +497,23 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setHistoryMachine(m)}
-                      className="min-h-[44px] px-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center justify-center gap-1"
+                      className={`${
+                        access.isAdmin ? '' : 'col-span-2'
+                      } min-h-[44px] px-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center justify-center gap-1`}
                     >
                       <History className="w-4 h-4" />
                       <span>ประวัติ</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(m)}
-                      className="min-h-[44px] px-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center justify-center gap-1"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                      <span>แก้ไข</span>
-                    </button>
+                    {access.isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(m)}
+                        className="min-h-[44px] px-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center justify-center gap-1"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                        <span>แก้ไข</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -656,6 +735,24 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                     <option value="Breakdown">หยุดใช้งาน / รอซ่อม</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  ช่างผู้รับผิดชอบคิวงาน PM (AssignedTech)
+                </label>
+                <select
+                  value={fAssignedTech}
+                  onChange={(e) => setFAssignedTech(e.target.value)}
+                  className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+                >
+                  <option value="">-- ยังไม่มอบหมายช่าง --</option>
+                  {users.map((u) => (
+                    <option key={u.UserID + u.rowNumber} value={u.users}>
+                      {u.users} {u.Role ? `(${u.Role})` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

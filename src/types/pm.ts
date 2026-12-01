@@ -29,6 +29,7 @@ export interface Machine {
   PowerKW?: string;
   VoltageV?: string;
   PressureBar?: string;
+  AssignedTech?: string;
 }
 
 export interface ChecklistTemplateItem {
@@ -81,6 +82,16 @@ export interface TechUser {
   users: string;
   Role: string;
   Tel: string;
+  Email: string;
+}
+
+export interface UserAccessContext {
+  loginEmail: string;
+  matchedUser: TechUser | null;
+  isAdmin: boolean;
+  displayName: string;
+  roleLabel: string;
+  hasEmailMapping: boolean;
 }
 
 export interface SheetTabNames {

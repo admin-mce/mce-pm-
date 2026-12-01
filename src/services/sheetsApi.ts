@@ -40,6 +40,7 @@ export const MACHINE_HEADERS = [
   'PowerKW',
   'VoltageV',
   'PressureBar',
+  'AssignedTech',
 ];
 export const PM_LOG_HEADERS = [
   'LogID',
@@ -70,7 +71,7 @@ export const CHECKLIST_HEADERS = [
   'Method',
   'Criteria',
 ];
-export const USERS_HEADERS = ['UserID', 'users', 'Role', 'Tel'];
+export const USERS_HEADERS = ['UserID', 'users', 'Role', 'Tel', 'Email'];
 
 // Customer rows from user's attached CSV
 export const INITIAL_CUSTOMERS_SEED: string[][] = [
@@ -86,9 +87,9 @@ export const INITIAL_CUSTOMERS_SEED: string[][] = [
 ];
 
 export const INITIAL_USERS_SEED: string[][] = [
-  ['TECH-01', 'ช่างสมชาย (MCE Service)', 'Senior Technician', ''],
-  ['TECH-02', 'ช่างวิชัย (MCE Service)', 'Technician', ''],
-  ['TECH-03', 'ช่างธนา (MCE Service)', 'Technician', ''],
+  ['TECH-01', 'Admin MCE', 'Admin', '', 'adminit@mastercom.co.th'],
+  ['TECH-02', 'ช่างสมชาย (MCE Service)', 'Technician', '', ''],
+  ['TECH-03', 'ช่างวิชัย (MCE Service)', 'Technician', '', ''],
 ];
 
 export const INITIAL_CHECKLIST_SEED: string[][] = buildMCEChecklistSeedRows();
@@ -112,6 +113,7 @@ export function buildInitialMachinesSeed(): string[][] {
       '15',
       '400',
       '8.0',
+      'ช่างสมชาย (MCE Service)',
     ],
     [
       'MC-002',
@@ -129,6 +131,7 @@ export function buildInitialMachinesSeed(): string[][] {
       '22',
       '400',
       '8.0',
+      'ช่างสมชาย (MCE Service)',
     ],
     [
       'MC-003',
@@ -146,6 +149,7 @@ export function buildInitialMachinesSeed(): string[][] {
       '9.0',
       '400',
       '7.5',
+      'ช่างวิชัย (MCE Service)',
     ],
   ];
 }
@@ -520,10 +524,12 @@ function parseUsersFromSheetRows(rows: string[][]): TechUser[] {
   const idxUserId = header.findIndex((h) => ['userid', 'id', 'code', 'รหัส'].includes(h));
   const idxRole = header.findIndex((h) => ['role', 'position', 'ตำแหน่ง'].includes(h));
   const idxTel = header.findIndex((h) => ['tel', 'phone', 'mobile', 'เบอร์โทร'].includes(h));
+  const idxEmail = header.findIndex((h) => ['email', 'e-mail', 'mail', 'อีเมล'].includes(h));
 
   // If header has explicit 'users' (or alias) use that column; otherwise if col 0 is ID-like and col 1 exists, use col 1, else col 0
   const nameCol = idxUsers >= 0 ? idxUsers : header.length > 1 ? 1 : 0;
   const idCol = idxUserId >= 0 ? idxUserId : nameCol === 1 ? 0 : -1;
+  const emailCol = idxEmail >= 0 ? idxEmail : 4;
 
   return rows
     .slice(1)
@@ -533,6 +539,7 @@ function parseUsersFromSheetRows(rows: string[][]): TechUser[] {
       users: (row[nameCol] ?? '').trim(),
       Role: idxRole >= 0 ? (row[idxRole] ?? '').trim() : '',
       Tel: idxTel >= 0 ? (row[idxTel] ?? '').trim() : '',
+      Email: (row[emailCol] ?? '').trim(),
     }))
     .filter((u) => u.users.length > 0);
 }
@@ -602,6 +609,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
         PowerKW: (row[12] ?? '').trim(),
         VoltageV: (row[13] ?? '').trim(),
         PressureBar: (row[14] ?? '').trim(),
+        AssignedTech: (row[15] ?? '').trim(),
       };
     })
     .filter((m) => m.MachineID || m.MachineName);
@@ -677,6 +685,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
               users: val,
               Role: '',
               Tel: '',
+              Email: '',
             });
           }
         });
@@ -750,9 +759,9 @@ export async function saveTechUser(
   user: Omit<TechUser, 'rowNumber'>,
   existingRowNumber?: number
 ): Promise<void> {
-  const row = [user.UserID, user.users, user.Role, user.Tel];
+  const row = [user.UserID, user.users, user.Role, user.Tel, user.Email];
   if (existingRowNumber) {
-    await updateRow(meta.spreadsheetId, meta.tabs.users, existingRowNumber, 'D', row);
+    await updateRow(meta.spreadsheetId, meta.tabs.users, existingRowNumber, 'E', row);
   } else {
     await appendRows(meta.spreadsheetId, meta.tabs.users, [row]);
   }
@@ -799,9 +808,10 @@ export async function saveMachine(
     machine.PowerKW ?? '',
     machine.VoltageV ?? '',
     machine.PressureBar ?? '',
+    machine.AssignedTech ?? '',
   ];
   if (existingRowNumber) {
-    await updateRow(meta.spreadsheetId, meta.tabs.machines, existingRowNumber, 'O', row);
+    await updateRow(meta.spreadsheetId, meta.tabs.machines, existingRowNumber, 'P', row);
   } else {
     await appendRows(meta.spreadsheetId, meta.tabs.machines, [row]);
   }
@@ -860,6 +870,7 @@ export async function submitPMLogAndSyncMachine(
       PowerKW: machine.PowerKW,
       VoltageV: machine.VoltageV,
       PressureBar: machine.PressureBar,
+      AssignedTech: machine.AssignedTech,
     },
     machine.rowNumber
   );

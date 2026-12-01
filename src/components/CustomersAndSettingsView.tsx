@@ -11,8 +11,10 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   Trash2,
   Upload,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -22,6 +24,7 @@ import {
   Customer,
   SpreadsheetMeta,
   TechUser,
+  UserAccessContext,
 } from '../types/pm';
 import {
   appendRows,
@@ -31,6 +34,7 @@ import {
   saveCustomer,
   saveTechUser,
 } from '../services/sheetsApi';
+import { isAdminRole } from '../utils/access';
 import { parseCustomersFromCSV } from '../utils/csv';
 
 interface CustomersAndSettingsViewProps {
@@ -38,6 +42,7 @@ interface CustomersAndSettingsViewProps {
   customers: Customer[];
   checklists: ChecklistTemplateItem[];
   users: TechUser[];
+  access: UserAccessContext;
   isRefreshing: boolean;
   onRefresh: () => Promise<void>;
   onSwitchSpreadsheet: () => void;
@@ -51,6 +56,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
   customers,
   checklists,
   users,
+  access,
   isRefreshing,
   onRefresh,
   onSwitchSpreadsheet,
@@ -80,10 +86,12 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
   const [cMethod, setCMethod] = useState('');
   const [cCriteria, setCCriteria] = useState('');
 
-  // Add TechUser state
+  // Add / Edit TechUser state
+  const [editingUser, setEditingUser] = useState<TechUser | null>(null);
   const [uName, setUName] = useState('');
   const [uRole, setURole] = useState('Technician');
   const [uTel, setUTel] = useState('');
+  const [uEmail, setUEmail] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
 
   const handleCopyShareLink = async () => {
@@ -275,13 +283,13 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
 
   const handleCreateUsersTab = () => {
     onRequestConfirmation({
-      title: 'สร้างแท็บ Users (คอลัมน์ users) ใน Google Sheet',
+      title: 'สร้างแท็บ Users (คอลัมน์ users, Role, Email) ใน Google Sheet',
       description:
-        'ระบบจะเพิ่มแท็บ Users พร้อมคอลัมน์ UserID, users, Role, Tel และรายชื่อช่างตั้งต้นลงในสเปรดชีตของคุณ',
+        'ระบบจะเพิ่มแท็บ Users พร้อมคอลัมน์ UserID, users, Role, Tel, Email และรายชื่อทีมงานตั้งต้นลงในสเปรดชีตของคุณ',
       sheetTabSummary: `ไฟล์: ${meta.title} · แท็บใหม่: ${meta.tabs.users}`,
       details: [
-        { label: 'คอลัมน์', value: 'UserID, users, Role, Tel' },
-        { label: 'ข้อมูลตั้งต้น', value: 'รายชื่อช่างตัวอย่าง 3 คน' },
+        { label: 'คอลัมน์', value: 'UserID, users, Role, Tel, Email' },
+        { label: 'ข้อมูลตั้งต้น', value: 'Admin และรายชื่อช่างตัวอย่าง' },
       ],
       confirmLabel: 'สร้างแท็บ Users',
       onConfirm: async () => {
@@ -291,35 +299,71 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
     });
   };
 
-  const handleAddTechUser = (e: React.FormEvent) => {
+  const startEditTechUser = (u: TechUser) => {
+    setEditingUser(u);
+    setUName(u.users);
+    setURole(u.Role || 'Technician');
+    setUTel(u.Tel);
+    setUEmail(u.Email);
+  };
+
+  const resetTechUserForm = () => {
+    setEditingUser(null);
+    setUName('');
+    setURole('Technician');
+    setUTel('');
+    setUEmail('');
+  };
+
+  const prefillSelfAsAdmin = () => {
+    setEditingUser(null);
+    setUName(access.displayName || 'Admin MCE');
+    setURole('Admin');
+    setUEmail(access.loginEmail);
+    setUTel('');
+  };
+
+  const handleSaveTechUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!uName.trim()) return;
-    const nextId = `TECH-${String(users.length + 1).padStart(2, '0')}`;
+    const isEdit = Boolean(editingUser);
+    const targetId = editingUser
+      ? editingUser.UserID
+      : `TECH-${String(users.length + 1).padStart(2, '0')}`;
+    const cleanEmail = uEmail.trim().toLowerCase();
+    const cleanRole = uRole.trim() || 'Technician';
 
     onRequestConfirmation({
-      title: 'เพิ่มรายชื่อช่างผู้ตรวจเช็ก',
-      description: `เพิ่ม "${uName.trim()}" ลงในคอลัมน์ users ของแท็บ ${meta.tabs.users}`,
-      sheetTabSummary: `แท็บ: ${meta.tabs.users}`,
+      title: isEdit ? 'แก้ไขข้อมูลผู้ใช้งาน / ช่างเทคนิค' : 'เพิ่มรายชื่อช่าง / ผู้ใช้งานใหม่',
+      description: isEdit
+        ? `อัปเดตข้อมูล "${uName.trim()}" และสิทธิ์ (${cleanRole}) ในแท็บ ${meta.tabs.users}`
+        : `เพิ่ม "${uName.trim()}" (${cleanRole}) ลงในแท็บ ${meta.tabs.users}`,
+      sheetTabSummary: `แท็บ: ${meta.tabs.users}${isEdit ? ` · แถวที่ ${editingUser?.rowNumber}` : ''}`,
       details: [
-        { label: 'รหัสช่าง', value: nextId },
-        { label: 'ชื่อ (users)', value: uName.trim() },
-        { label: 'ตำแหน่ง', value: uRole.trim() },
-        { label: 'เบอร์โทร', value: uTel.trim() },
+        { label: 'รหัส (UserID)', value: targetId },
+        { label: 'ชื่อแสดงในระบบ (users)', value: uName.trim() },
+        { label: 'ตำแหน่ง / สิทธิ์ (Role)', value: cleanRole },
+        { label: 'อีเมล Google Login (Email)', value: cleanEmail || '— (ยังไม่ผูกอีเมล)' },
+        { label: 'เบอร์โทร (Tel)', value: uTel.trim() || '—' },
       ],
-      confirmLabel: 'เพิ่มรายชื่อช่าง',
+      confirmLabel: isEdit ? 'บันทึกการแก้ไข' : 'เพิ่มลง Google Sheet',
       onConfirm: async () => {
         let activeMeta = meta;
         if (!hasUsersTabInSheet) {
           activeMeta = await ensureUsersTab(meta);
         }
-        await saveTechUser(activeMeta, {
-          UserID: nextId,
-          users: uName.trim(),
-          Role: uRole.trim(),
-          Tel: uTel.trim(),
-        });
-        setUName('');
-        setUTel('');
+        await saveTechUser(
+          activeMeta,
+          {
+            UserID: targetId,
+            users: uName.trim(),
+            Role: cleanRole,
+            Tel: uTel.trim(),
+            Email: cleanEmail,
+          },
+          editingUser?.rowNumber
+        );
+        resetTechUserForm();
         if (activeMeta !== meta) {
           await onMetaUpdated(activeMeta);
         } else {
@@ -339,11 +383,15 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
       details: [
         { label: 'รหัสช่าง', value: u.UserID },
         { label: 'ชื่อ (users)', value: u.users },
+        { label: 'อีเมล', value: u.Email || '—' },
       ],
       confirmLabel: 'ลบรายชื่อ',
       variant: 'danger',
       onConfirm: async () => {
         await deleteSheetRow(meta.spreadsheetId, sheetObj.sheetId, u.rowNumber);
+        if (editingUser?.rowNumber === u.rowNumber) {
+          resetTechUserForm();
+        }
         await onDataUpdated();
       },
     });
@@ -410,31 +458,35 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={csvInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                onChange={handleCSVSelected}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => csvInputRef.current?.click()}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Upload className="w-4 h-4" />
-                <span>นำเข้าลูกค้า CSV</span>
-              </button>
-              <button
-                type="button"
-                onClick={openAddCustomer}
-                className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                <span>เพิ่มลูกค้า</span>
-              </button>
-            </div>
+            {access.isAdmin ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={csvInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={handleCSVSelected}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => csvInputRef.current?.click()}
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>นำเข้าลูกค้า CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openAddCustomer}
+                  className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>เพิ่มลูกค้า</span>
+                </button>
+              </div>
+            ) : (
+              <span className="text-xs text-slate-500">ดูข้อมูลและกดโทรออกได้ (เฉพาะ Admin เพิ่ม/แก้ไขลูกค้า)</span>
+            )}
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden">
@@ -471,14 +523,16 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                       {c.FAX && <span>FAX: {c.FAX}</span>}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openEditCustomer(c)}
-                    className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 self-start sm:self-center shrink-0"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>แก้ไข</span>
-                  </button>
+                  {access.isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => openEditCustomer(c)}
+                      className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 self-start sm:self-center shrink-0"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>แก้ไข</span>
+                    </button>
+                  )}
                 </div>
               ))
             )}
@@ -488,145 +542,282 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
 
       {/* Sub-tab: Users / Technicians */}
       {subTab === 'users' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden">
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-700">
-                รายชื่อช่างจากแท็บ {meta.tabs.users} · คอลัมน์ users ({users.length} คน)
-              </span>
-              {!hasUsersTabInSheet && (
-                <button
-                  type="button"
-                  onClick={handleCreateUsersTab}
-                  className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  สร้างแท็บ Users ใน Google Sheet
-                </button>
-              )}
-            </div>
-
-            {users.length === 0 ? (
-              <div className="p-8 text-center space-y-3">
-                <p className="text-sm text-slate-600">
-                  ยังไม่มีข้อมูลช่างในแท็บ <code className="font-mono">{meta.tabs.users}</code>{' '}
-                  (คอลัมน์ <code className="font-mono">users</code>)
-                </p>
-                {!hasUsersTabInSheet && (
-                  <button
-                    type="button"
-                    onClick={handleCreateUsersTab}
-                    className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-                  >
-                    สร้างแท็บ Users และรายชื่อตั้งต้น
-                  </button>
-                )}
+        <div className="space-y-4">
+          {/* Role Mapping Guide Banner */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 text-xs text-slate-600">
+              <div className="font-semibold text-slate-900 text-sm">
+                การผูกอีเมล Google Login กับสิทธิ์การใช้งาน (Admin / ช่างเทคนิค)
               </div>
-            ) : (
-              users.map((u, idx) => (
-                <div
-                  key={u.UserID + idx}
-                  className="p-4 sm:px-5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-slate-500 tabular-nums">
-                        {u.UserID}
-                      </span>
-                      <span className="text-slate-300">·</span>
-                      <span className="text-sm font-semibold text-slate-900">{u.users}</span>
-                    </div>
-                    {(u.Role || u.Tel) && (
-                      <div className="text-xs text-slate-500">
-                        {u.Role}
-                        {u.Role && u.Tel ? ' · ' : ''}
-                        {u.Tel}
-                      </div>
-                    )}
-                  </div>
-                  {hasUsersTabInSheet && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTechUser(u)}
-                      title="ลบรายชื่อ"
-                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))
+              <p>
+                ตำแหน่ง <strong className="text-blue-700">Admin</strong> (หรือ Supervisor / Manager)
+                จะเห็นเครื่องจักรและคิว PM ทั้งบริษัท · ส่วนตำแหน่ง{' '}
+                <strong className="text-slate-900">Technician</strong>{' '}
+                หน้าแรกจะแสดงเฉพาะคิวเครื่องจักรที่ได้รับมอบหมายและประวัติของตนเอง
+              </p>
+            </div>
+            {access.isAdmin && !access.matchedUser && access.loginEmail && (
+              <button
+                type="button"
+                onClick={prefillSelfAsAdmin}
+                className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg whitespace-nowrap shrink-0"
+              >
+                ตั้ง {access.loginEmail} เป็น Admin
+              </button>
             )}
           </div>
 
-          <form
-            onSubmit={handleAddTechUser}
-            className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-          >
-            <h3 className="text-base font-semibold text-slate-900">
-              เพิ่มช่างผู้ตรวจเช็ก (คอลัมน์ users)
-            </h3>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                ชื่อช่างผู้ตรวจเช็ก (users) *
-              </label>
-              <input
-                type="text"
-                value={uName}
-                onChange={(e) => setUName(e.target.value)}
-                required
-                placeholder="เช่น ช่างสมชาย (MCE Service)"
-                className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                ตำแหน่ง / แผนก
-              </label>
-              <input
-                type="text"
-                value={uRole}
-                onChange={(e) => setURole(e.target.value)}
-                placeholder="เช่น Senior Technician"
-                className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                เบอร์โทรศัพท์
-              </label>
-              <input
-                type="text"
-                value={uTel}
-                onChange={(e) => setUTel(e.target.value)}
-                placeholder="เช่น 081-xxx-xxxx"
-                className="w-full h-11 px-3 text-sm font-mono bg-white border border-slate-300 rounded-lg"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div
+              className={`${
+                access.isAdmin ? 'lg:col-span-7' : 'lg:col-span-12'
+              } bg-white border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden`}
             >
-              เพิ่มลง Google Sheet
-            </button>
-          </form>
+              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700">
+                  รายชื่อทีมงานจากแท็บ {meta.tabs.users} ({users.length} คน)
+                </span>
+                {access.isAdmin && !hasUsersTabInSheet && (
+                  <button
+                    type="button"
+                    onClick={handleCreateUsersTab}
+                    className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    สร้างแท็บ Users ใน Google Sheet
+                  </button>
+                )}
+              </div>
+
+              {users.length === 0 ? (
+                <div className="p-8 text-center space-y-3">
+                  <p className="text-sm text-slate-600">
+                    ยังไม่มีข้อมูลช่างในแท็บ <code className="font-mono">{meta.tabs.users}</code>{' '}
+                    (คอลัมน์ <code className="font-mono">users</code>)
+                  </p>
+                  {access.isAdmin && !hasUsersTabInSheet && (
+                    <button
+                      type="button"
+                      onClick={handleCreateUsersTab}
+                      className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
+                    >
+                      สร้างแท็บ Users และรายชื่อตั้งต้น
+                    </button>
+                  )}
+                </div>
+              ) : (
+                users.map((u, idx) => {
+                  const userIsAdmin = isAdminRole(u.Role);
+                  const isMe =
+                    access.loginEmail &&
+                    u.Email &&
+                    u.Email.trim().toLowerCase() === access.loginEmail.trim().toLowerCase();
+                  return (
+                    <div
+                      key={u.UserID + idx}
+                      className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs text-slate-500 tabular-nums">
+                            {u.UserID}
+                          </span>
+                          <span className="text-slate-300">·</span>
+                          <span className="text-sm font-semibold text-slate-900">{u.users}</span>
+                          <span className="text-slate-300">·</span>
+                          <span
+                            className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                              userIsAdmin ? 'text-blue-700' : 'text-slate-700'
+                            }`}
+                          >
+                            {userIsAdmin ? (
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                            ) : (
+                              <UserCheck className="w-3.5 h-3.5" />
+                            )}
+                            <span>{u.Role || 'Technician'}</span>
+                          </span>
+                          {isMe && (
+                            <span className="text-xs font-semibold text-emerald-700">
+                              · บัญชีคุณตอนนี้
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                          <span className="font-mono">
+                            {u.Email ? u.Email : 'ยังไม่ผูกอีเมล Google Login'}
+                          </span>
+                          {u.Tel && (
+                            <>
+                              <span>·</span>
+                              <span className="font-mono tabular-nums">{u.Tel}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {access.isAdmin && hasUsersTabInSheet && (
+                        <div className="flex items-center gap-1.5 self-start sm:self-center shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEditTechUser(u)}
+                            className="min-h-[36px] px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>แก้ไข</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTechUser(u)}
+                            title="ลบรายชื่อ"
+                            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {access.isAdmin && (
+              <form
+                onSubmit={handleSaveTechUser}
+                className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-base font-semibold text-slate-900">
+                    {editingUser
+                      ? `แก้ไขผู้ใช้ · ${editingUser.UserID}`
+                      : 'เพิ่มช่าง / ผู้ใช้งานใหม่'}
+                  </h3>
+                  {editingUser && (
+                    <button
+                      type="button"
+                      onClick={resetTechUserForm}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                    >
+                      ยกเลิกแก้ไข
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    ชื่อช่าง / ผู้ใช้งาน (คอลัมน์ users) *
+                  </label>
+                  <input
+                    type="text"
+                    value={uName}
+                    onChange={(e) => setUName(e.target.value)}
+                    required
+                    placeholder="เช่น ช่างฟัก (MCE Service)"
+                    className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    อีเมลที่ใช้ Login Google (Email)
+                  </label>
+                  <input
+                    type="email"
+                    value={uEmail}
+                    onChange={(e) => setUEmail(e.target.value)}
+                    placeholder="เช่น fakjung@gmail.com"
+                    className="w-full h-11 px-3 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    ระบบจะจับคู่อีเมลนี้โดยอัตโนมัติเมื่อผู้ใช้ Login เข้าแอป
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-medium text-slate-700">
+                      ตำแหน่ง / สิทธิ์ (Role) *
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setURole('Admin')}
+                        className={`px-2 py-0.5 text-[11px] font-semibold rounded border ${
+                          isAdminRole(uRole)
+                            ? 'bg-blue-50 border-blue-600 text-blue-700'
+                            : 'bg-white border-slate-300 text-slate-600'
+                        }`}
+                      >
+                        Admin (เห็นทั้งหมด)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setURole('Technician')}
+                        className={`px-2 py-0.5 text-[11px] font-semibold rounded border ${
+                          !isAdminRole(uRole)
+                            ? 'bg-slate-900 border-slate-900 text-white'
+                            : 'bg-white border-slate-300 text-slate-600'
+                        }`}
+                      >
+                        Technician (เฉพาะงานตัวเอง)
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={uRole}
+                    onChange={(e) => setURole(e.target.value)}
+                    required
+                    placeholder="Admin หรือ Technician"
+                    className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    เบอร์โทรศัพท์
+                  </label>
+                  <input
+                    type="text"
+                    value={uTel}
+                    onChange={(e) => setUTel(e.target.value)}
+                    placeholder="เช่น 081-xxx-xxxx"
+                    className="w-full h-11 px-3 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
+                >
+                  {editingUser ? 'บันทึกการแก้ไขลง Sheet' : 'เพิ่มลง Google Sheet'}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       )}
 
       {/* Sub-tab 2: Checklist Templates */}
       {subTab === 'checklists' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden">
+          <div
+            className={`${
+              access.isAdmin ? 'lg:col-span-7' : 'lg:col-span-12'
+            } bg-white border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden`}
+          >
             <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-700">
                 หัวข้อตรวจเช็กมาตรฐาน ({checklists.length} รายการ)
               </span>
-              <button
-                type="button"
-                onClick={handleApplyMCE32Checklist}
-                className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap"
-              >
-                โหลดหัวข้อ MCE มาตรฐาน 32 ข้อลง Sheet
-              </button>
+              {access.isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleApplyMCE32Checklist}
+                  className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  โหลดหัวข้อ MCE มาตรฐาน 32 ข้อลง Sheet
+                </button>
+              )}
             </div>
             {checklists.map((item, idx) => (
               <div key={item.TemplateID + idx} className="p-4 sm:px-5 space-y-1">
@@ -647,11 +838,12 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
             ))}
           </div>
 
-          <form
-            onSubmit={handleAddChecklistItem}
-            className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-          >
-            <h3 className="text-base font-semibold text-slate-900">เพิ่มหัวข้อตรวจเช็กใหม่</h3>
+          {access.isAdmin && (
+            <form
+              onSubmit={handleAddChecklistItem}
+              className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+            >
+              <h3 className="text-base font-semibold text-slate-900">เพิ่มหัวข้อตรวจเช็กใหม่</h3>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">หมวดหมู่</label>
               <select
@@ -704,7 +896,8 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
             >
               เพิ่มหัวข้อลง Google Sheet
             </button>
-          </form>
+            </form>
+          )}
         </div>
       )}
 

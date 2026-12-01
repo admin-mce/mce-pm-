@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Building2,
@@ -8,6 +8,8 @@ import {
   LayoutDashboard,
   LogOut,
   RefreshCw,
+  ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
 import { getAccessToken, googleSignIn, initAuth, logout } from './services/auth';
 import {
@@ -32,6 +34,7 @@ import { MachinesView } from './components/MachinesView';
 import { CustomersAndSettingsView } from './components/CustomersAndSettingsView';
 import { ConfirmSheetActionModal } from './components/ConfirmSheetActionModal';
 import { PMLogDetailModal } from './components/PMLogDetailModal';
+import { resolveUserAccess } from './utils/access';
 
 type AppTab = 'dashboard' | 'pm-form' | 'machines' | 'customers';
 
@@ -61,6 +64,11 @@ export default function App() {
   const [selectedLog, setSelectedLog] = useState<PMLog | null>(null);
   const [confirmationRequest, setConfirmationRequest] =
     useState<ConfirmationRequest | null>(null);
+
+  const userAccess = useMemo(
+    () => resolveUserAccess(user?.email, users, user?.displayName),
+    [user?.email, users, user?.displayName]
+  );
 
   const getPreferredSpreadsheetId = useCallback((): string => {
     const params = new URLSearchParams(window.location.search);
@@ -351,9 +359,21 @@ export default function App() {
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-0.5">
               <div className="text-xs font-semibold text-slate-900 truncate">
-                {user?.displayName || 'ผู้ใช้งาน'}
+                {userAccess.displayName}
+              </div>
+              <div
+                className={`inline-flex items-center gap-1 text-[11px] font-medium truncate ${
+                  userAccess.isAdmin ? 'text-blue-700' : 'text-slate-600'
+                }`}
+              >
+                {userAccess.isAdmin ? (
+                  <ShieldCheck className="w-3 h-3 shrink-0" />
+                ) : (
+                  <UserCheck className="w-3 h-3 shrink-0" />
+                )}
+                <span className="truncate">{userAccess.roleLabel}</span>
               </div>
               <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>
             </div>
@@ -361,7 +381,7 @@ export default function App() {
               type="button"
               onClick={handleLogout}
               title="ออกจากระบบ"
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 shrink-0"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -426,6 +446,8 @@ export default function App() {
               customers={customers}
               machines={machines}
               logs={logs}
+              users={users}
+              access={userAccess}
               isLoading={isLoadingData}
               onStartPMForMachine={handleStartPMForMachine}
               onViewLog={setSelectedLog}
@@ -440,7 +462,10 @@ export default function App() {
               machines={machines}
               checklists={checklists}
               users={users}
-              defaultTechnician={user?.displayName || user?.email || ''}
+              access={userAccess}
+              defaultTechnician={
+                userAccess.matchedUser?.users || user?.displayName || user?.email || ''
+              }
               preselectedMachineId={preselectedMachineId}
               onRequestConfirmation={setConfirmationRequest}
               onSavedSuccess={async () => {
@@ -456,6 +481,8 @@ export default function App() {
               customers={customers}
               machines={machines}
               logs={logs}
+              users={users}
+              access={userAccess}
               onStartPMForMachine={handleStartPMForMachine}
               onViewLog={setSelectedLog}
               onRequestConfirmation={setConfirmationRequest}
@@ -471,6 +498,7 @@ export default function App() {
               customers={customers}
               checklists={checklists}
               users={users}
+              access={userAccess}
               isRefreshing={isLoadingData}
               onRefresh={handleRefreshClick}
               onSwitchSpreadsheet={handleSwitchSpreadsheet}
