@@ -296,9 +296,23 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  ลิงก์ Google Sheet (URL) หรือ Spreadsheet ID
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-medium text-slate-700">
+                    ลิงก์ Google Sheet (URL) หรือ Spreadsheet ID
+                  </label>
+                  {existingUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExistingUrl('');
+                        if (connectError) setConnectError(null);
+                      }}
+                      className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                    >
+                      ล้างช่อง
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   value={existingUrl}
@@ -306,7 +320,7 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
                     setExistingUrl(e.target.value);
                     if (connectError) setConnectError(null);
                   }}
-                  placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
+                  placeholder="https://docs.google.com/spreadsheets/d/1bbXV2pr2woOwKzlUFLRDzClOGZBBNQ5UHoroq-uMiFE"
                   className="w-full h-11 px-3.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
                 />
               </div>

@@ -51,7 +51,7 @@ export const PM_LOG_HEADERS = [
   'Technician',
   'PMType',
   'OverallResult',
-  'CheckItemsJSON',
+  'CheckItems',
   'MeterReading',
   'Findings',
   'ActionTaken',

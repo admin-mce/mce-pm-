@@ -1,7 +1,7 @@
 import React from 'react';
 import { Printer, X } from 'lucide-react';
-import { MCE_SPEC_BY_ID, MCE_SPEC_BY_ORDER } from '../data/mceChecklistSchema';
-import { Customer, Machine, PMCheckItemEntry, PMLog } from '../types/pm';
+import { Customer, Machine, PMLog } from '../types/pm';
+import { formatMeasurementsText, parseCheckItemsField } from '../utils/checkItemsFormat';
 import { formatThaiDate } from '../utils/date';
 import { OverallResultText } from './StatusIndicator';
 
@@ -12,33 +12,6 @@ interface PMLogDetailModalProps {
   onClose: () => void;
 }
 
-function formatMeasurementsText(entry: PMCheckItemEntry, index: number): string {
-  const m = entry.measurements ?? {};
-  const spec =
-    MCE_SPEC_BY_ID.get(entry.templateId) ??
-    MCE_SPEC_BY_ORDER.get(entry.order ?? index + 1);
-
-  const parts: string[] = [];
-  if (spec) {
-    spec.fields.forEach((f) => {
-      const val = m[f.key]?.trim();
-      if (val) {
-        parts.push(`${f.label}: ${val}${f.unit ? ` ${f.unit}` : ''}`);
-      }
-    });
-  } else {
-    Object.entries(m).forEach(([k, v]) => {
-      if (v?.trim()) parts.push(`${k}: ${v.trim()}`);
-    });
-  }
-
-  if (entry.note?.trim()) {
-    parts.push(entry.note.trim());
-  }
-
-  return parts.join(' · ');
-}
-
 export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
   log,
   machine,
@@ -47,15 +20,7 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
 }) => {
   if (!log) return null;
 
-  let items: PMCheckItemEntry[] = [];
-  try {
-    const parsed = JSON.parse(log.CheckItemsJSON || '[]');
-    if (Array.isArray(parsed)) {
-      items = parsed;
-    }
-  } catch {
-    items = [];
-  }
+  const items = parseCheckItemsField(log.CheckItemsJSON);
 
   return (
     <div

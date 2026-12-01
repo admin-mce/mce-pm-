@@ -39,6 +39,7 @@ import { resolveUserAccess } from './utils/access';
 type AppTab = 'dashboard' | 'pm-form' | 'machines' | 'customers';
 
 const LAST_SPREADSHEET_STORAGE_KEY = 'pm_machine_flow_spreadsheet_id';
+const DEFAULT_COMPANY_SPREADSHEET_ID = '1bbXV2pr2woOwKzlUFLRDzClOGZBBNQ5UHoroq-uMiFE';
 
 export default function App() {
   const [needsAuth, setNeedsAuth] = useState(true);
@@ -80,7 +81,7 @@ export default function App() {
     const fromStorage = localStorage.getItem(LAST_SPREADSHEET_STORAGE_KEY)?.trim();
     if (fromStorage) return fromStorage;
     const fromEnv = (import.meta.env.VITE_DEFAULT_SPREADSHEET_ID as string | undefined)?.trim();
-    return fromEnv || '';
+    return fromEnv || DEFAULT_COMPANY_SPREADSHEET_ID;
   }, []);
 
   const refreshAllData = useCallback(async (meta: SpreadsheetMeta) => {
@@ -114,6 +115,22 @@ export default function App() {
     setRestoreError(null);
     try {
       const meta = await fetchSpreadsheetMeta(targetId);
+      const existingTitles = new Set(meta.sheets.map((s) => s.title));
+      const hasAllTabs =
+        existingTitles.has(meta.tabs.customers) &&
+        existingTitles.has(meta.tabs.machines) &&
+        existingTitles.has(meta.tabs.logs) &&
+        existingTitles.has(meta.tabs.checklists) &&
+        existingTitles.has(meta.tabs.users);
+
+      if (!hasAllTabs) {
+        setSpreadsheetMeta(null);
+        setRestoreError(
+          `เชื่อมต่อไฟล์ "${meta.title}" ได้แล้ว แต่ยังไม่มีแท็บฐานข้อมูล PM ครบถ้วน กรุณากดปุ่ม "ตรวจสอบและเชื่อมต่อไฟล์นี้" ด้านล่างเพื่อสร้างแท็บที่ขาดให้อัตโนมัติ`
+        );
+        return;
+      }
+
       localStorage.setItem(LAST_SPREADSHEET_STORAGE_KEY, meta.spreadsheetId);
       setSpreadsheetMeta(meta);
       await refreshAllData(meta);
@@ -122,8 +139,8 @@ export default function App() {
       setSpreadsheetMeta(null);
       setRestoreError(
         err instanceof Error
-          ? `ไม่สามารถเปิด Google Sheet ที่บันทึกไว้ได้: ${err.message} (ตรวจสอบว่าได้แชร์ไฟล์นี้ให้อีเมลของคุณแล้ว)`
-          : 'ไม่สามารถเชื่อมต่อ Google Sheet ที่บันทึกไว้ได้'
+          ? `ไม่สามารถเปิด Google Sheet ที่ตั้งไว้ได้: ${err.message}`
+          : 'ไม่สามารถเชื่อมต่อ Google Sheet ที่ตั้งไว้ได้'
       );
     } finally {
       setIsRestoringSheet(false);
@@ -250,12 +267,17 @@ export default function App() {
 
   // Screen 2: Connect or Create Google Sheet Database
   if (!spreadsheetMeta) {
+    const preferredRaw = getPreferredSpreadsheetId();
+    const formattedInitialUrl = preferredRaw.includes('/spreadsheets/d/')
+      ? preferredRaw
+      : `https://docs.google.com/spreadsheets/d/${preferredRaw}`;
+
     return (
       <>
         <SheetSetupScreen
           userEmail={user?.email ?? ''}
           userName={user?.displayName ?? ''}
-          initialSpreadsheetInput={getPreferredSpreadsheetId()}
+          initialSpreadsheetInput={formattedInitialUrl}
           initialError={restoreError}
           onSpreadsheetReady={handleSpreadsheetReady}
           onRequestConfirmation={setConfirmationRequest}

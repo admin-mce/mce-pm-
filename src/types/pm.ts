@@ -51,6 +51,7 @@ export interface PMCheckItemEntry {
   result: CheckItemResult;
   selectedChoice?: string;
   measurements?: Record<string, string>;
+  measurementSummary?: string;
   note: string;
 }
 

@@ -29,6 +29,7 @@ import {
 } from '../types/pm';
 import { submitPMLogAndSyncMachine } from '../services/sheetsApi';
 import { doesMachineBelongToUser } from '../utils/access';
+import { formatCheckItemsForSheet } from '../utils/checkItemsFormat';
 import { addDaysISO, formatThaiDate, getTodayISO } from '../utils/date';
 
 interface PMFormViewProps {
@@ -354,7 +355,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
             Technician: technician.trim(),
             PMType: pmType,
             OverallResult: overallResult,
-            CheckItemsJSON: JSON.stringify(checkEntries),
+            CheckItemsJSON: formatCheckItemsForSheet(checkEntries),
             MeterReading: meterSummary,
             Findings: findings.trim(),
             ActionTaken: actionTaken.trim(),
