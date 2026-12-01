@@ -29,9 +29,9 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'High Temp',
     hasChoiceButtons: true,
     fields: [
-      { key: 'loadTemp', label: 'Load', unit: '°C', placeholder: '86' },
-      { key: 'idleTemp', label: 'Idle', unit: '°C', placeholder: '73' },
-      { key: 'elementOpen', label: 'Working element open', unit: '°C', placeholder: '91' },
+      { key: 'loadTemp', label: 'Load', unit: '°C' },
+      { key: 'idleTemp', label: 'Idle', unit: '°C' },
+      { key: 'elementOpen', label: 'Working element open', unit: '°C' },
     ],
   },
   {
@@ -43,7 +43,6 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Leak',
     hasChoiceButtons: true,
     fields: [],
-    notePlaceholder: 'เช่น เป่าฝุ่น / รายละเอียดรอยรั่ว',
   },
   {
     order: 3,
@@ -103,7 +102,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'Tension',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrsRemaining', label: 'ชั่วโมงคงเหลือ / เปลี่ยน', unit: 'hrs.', placeholder: 'เหลือ 7708' }],
+    fields: [{ key: 'hrsRemaining', label: 'ชั่วโมงคงเหลือ / เปลี่ยน', unit: 'hrs.' }],
   },
   {
     order: 9,
@@ -113,7 +112,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'torque', label: 'Torque', unit: 'n/m', placeholder: '' }],
+    fields: [{ key: 'torque', label: 'Torque', unit: 'n/m' }],
   },
   {
     order: 10,
@@ -133,7 +132,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Abnormal',
     hasChoiceButtons: true,
-    fields: [{ key: 'openingPressure', label: 'Opening pressure', unit: 'bar./psi', placeholder: '' }],
+    fields: [{ key: 'openingPressure', label: 'Opening pressure', unit: 'bar./psi' }],
   },
   {
     order: 12,
@@ -143,8 +142,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'Clean',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.', placeholder: '' }],
-    notePlaceholder: 'เช่น ซับน้ำ',
+    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' }],
   },
   {
     order: 13,
@@ -154,7 +152,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.', placeholder: 'เหลือ 2708' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' }],
   },
   {
     order: 14,
@@ -164,7 +162,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.', placeholder: 'เหลือ 4708' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' }],
   },
   {
     order: 15,
@@ -174,7 +172,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.', placeholder: 'เหลือ 4708' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' }],
   },
   {
     order: 16,
@@ -184,7 +182,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Refilled',
     hasChoiceButtons: true,
-    fields: [{ key: 'refilledLitres', label: 'Refilled', unit: 'litres', placeholder: '' }],
+    fields: [{ key: 'refilledLitres', label: 'Refilled', unit: 'litres' }],
   },
   {
     order: 17,
@@ -195,7 +193,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Changed',
     hasChoiceButtons: true,
     fields: [
-      { key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.', placeholder: 'เหลือ 4708' },
+      { key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' },
       {
         key: 'oilType',
         label: 'Type',
@@ -253,8 +251,8 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Abnormal',
     hasChoiceButtons: true,
     fields: [
-      { key: 'primaryV', label: 'Primary', unit: 'V.', placeholder: '409' },
-      { key: 'secondaryV', label: 'Secondary', unit: 'V.', placeholder: '222' },
+      { key: 'primaryV', label: 'Primary', unit: 'V.' },
+      { key: 'secondaryV', label: 'Secondary', unit: 'V.' },
       { key: 'acDc', label: 'Type', type: 'select', options: ['VAC', 'VDC'] },
     ],
   },
@@ -267,15 +265,15 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Abnormal',
     hasChoiceButtons: true,
     fields: [
-      { key: 'vL1L2', label: 'L1-L2', unit: 'V.', placeholder: '410' },
-      { key: 'vL2L3', label: 'L2-L3', unit: 'V.', placeholder: '408' },
-      { key: 'vL1L3', label: 'L1-L3', unit: 'V.', placeholder: '409' },
-      { key: 'aL1Load', label: 'L1 On-load', unit: 'A.', placeholder: '24' },
-      { key: 'aL1Idle', label: 'L1 Idle', unit: 'A.', placeholder: '8.7' },
-      { key: 'aL2Load', label: 'L2 On-load', unit: 'A.', placeholder: '24' },
-      { key: 'aL2Idle', label: 'L2 Idle', unit: 'A.', placeholder: '9.6' },
-      { key: 'aL3Load', label: 'L3 On-load', unit: 'A.', placeholder: '24' },
-      { key: 'aL3Idle', label: 'L3 Idle', unit: 'A.', placeholder: '8.7' },
+      { key: 'vL1L2', label: 'L1-L2', unit: 'V.' },
+      { key: 'vL2L3', label: 'L2-L3', unit: 'V.' },
+      { key: 'vL1L3', label: 'L1-L3', unit: 'V.' },
+      { key: 'aL1Load', label: 'L1 On-load', unit: 'A.' },
+      { key: 'aL1Idle', label: 'L1 Idle', unit: 'A.' },
+      { key: 'aL2Load', label: 'L2 On-load', unit: 'A.' },
+      { key: 'aL2Idle', label: 'L2 Idle', unit: 'A.' },
+      { key: 'aL3Load', label: 'L3 On-load', unit: 'A.' },
+      { key: 'aL3Idle', label: 'L3 Idle', unit: 'A.' },
     ],
   },
   {
@@ -286,7 +284,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Abnormal',
     hasChoiceButtons: true,
-    fields: [{ key: 'rateCurrent', label: 'Rate current', unit: 'A.', placeholder: '28' }],
+    fields: [{ key: 'rateCurrent', label: 'Rate current', unit: 'A.' }],
   },
   {
     order: 25,
@@ -297,8 +295,8 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Adjusted',
     hasChoiceButtons: true,
     fields: [
-      { key: 'onLoadBar', label: 'On-load', unit: 'bar./psi', placeholder: '7.6' },
-      { key: 'idleBar', label: 'Idle', unit: 'bar./psi', placeholder: '8.0' },
+      { key: 'onLoadBar', label: 'On-load', unit: 'bar./psi' },
+      { key: 'idleBar', label: 'Idle', unit: 'bar./psi' },
     ],
   },
   {
@@ -310,10 +308,10 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Adjusted',
     hasChoiceButtons: true,
     fields: [
-      { key: 'motorL1', label: 'Motor L1', unit: 'A.', placeholder: '13.7' },
-      { key: 'motorL2', label: 'Motor L2', unit: 'A.', placeholder: '13.8' },
-      { key: 'motorL3', label: 'Motor L3', unit: 'A.', placeholder: '13.5' },
-      { key: 'overloadA', label: 'Overload', unit: 'A.', placeholder: '13' },
+      { key: 'motorL1', label: 'Motor L1', unit: 'A.' },
+      { key: 'motorL2', label: 'Motor L2', unit: 'A.' },
+      { key: 'motorL3', label: 'Motor L3', unit: 'A.' },
+      { key: 'overloadA', label: 'Overload', unit: 'A.' },
     ],
   },
   {
@@ -325,8 +323,8 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Adjusted',
     hasChoiceButtons: true,
     fields: [
-      { key: 'starDeltaSec', label: 'Setting', unit: 'sec.', placeholder: '5' },
-      { key: 'idlingMin', label: 'Idling', unit: 'min.', placeholder: 'OFF' },
+      { key: 'starDeltaSec', label: 'Setting', unit: 'sec.' },
+      { key: 'idlingMin', label: 'Idling', unit: 'min.' },
     ],
   },
   {
@@ -354,7 +352,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
         type: 'select',
         options: ['sigma control', 'kaeser control', 'sigma control - SFC'],
       },
-      { key: 'controllerNote', label: 'รุ่น / เวอร์ชัน', placeholder: 'BASIC' },
+      { key: 'controllerNote', label: 'รุ่น / เวอร์ชัน' },
     ],
   },
   {
@@ -376,9 +374,9 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Check',
     hasChoiceButtons: true,
     fields: [
-      { key: 'dutyPercent', label: 'Duty cycle', unit: '%', placeholder: '' },
-      { key: 'motorStart', label: 'Motor start', unit: 'Times', placeholder: '' },
-      { key: 'motorStartPerDay', label: 'Motor start / Day', unit: 'Times', placeholder: '' },
+      { key: 'dutyPercent', label: 'Duty cycle', unit: '%' },
+      { key: 'motorStart', label: 'Motor start', unit: 'Times' },
+      { key: 'motorStartPerDay', label: 'Motor start / Day', unit: 'Times' },
     ],
   },
   {
@@ -389,7 +387,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'No Error',
     altLabel: 'Has Message',
     hasChoiceButtons: true,
-    fields: [{ key: 'messageText', label: 'ข้อความที่แสดงบนหน้าจอ', placeholder: 'ปกติ / ระบุข้อความแจ้งเตือน' }],
+    fields: [{ key: 'messageText', label: 'ข้อความที่แสดงบนหน้าจอ' }],
   },
 ];
 
