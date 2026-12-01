@@ -52,6 +52,8 @@ export default function App() {
   const [users, setUsers] = useState<TechUser[]>([]);
 
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [isRestoringSheet, setIsRestoringSheet] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [dataError, setDataError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
@@ -59,6 +61,19 @@ export default function App() {
   const [selectedLog, setSelectedLog] = useState<PMLog | null>(null);
   const [confirmationRequest, setConfirmationRequest] =
     useState<ConfirmationRequest | null>(null);
+
+  const getPreferredSpreadsheetId = useCallback((): string => {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('sheetId')?.trim();
+    if (fromUrl) {
+      localStorage.setItem(LAST_SPREADSHEET_STORAGE_KEY, fromUrl);
+      return fromUrl;
+    }
+    const fromStorage = localStorage.getItem(LAST_SPREADSHEET_STORAGE_KEY)?.trim();
+    if (fromStorage) return fromStorage;
+    const fromEnv = (import.meta.env.VITE_DEFAULT_SPREADSHEET_ID as string | undefined)?.trim();
+    return fromEnv || '';
+  }, []);
 
   const refreshAllData = useCallback(async (meta: SpreadsheetMeta) => {
     setIsLoadingData(true);
@@ -85,19 +100,31 @@ export default function App() {
   }, []);
 
   const tryRestoreLastSpreadsheet = useCallback(async () => {
-    const savedId = localStorage.getItem(LAST_SPREADSHEET_STORAGE_KEY);
-    if (!savedId) return;
+    const targetId = getPreferredSpreadsheetId();
+    if (!targetId) return;
+    setIsRestoringSheet(true);
+    setRestoreError(null);
     try {
-      const meta = await fetchSpreadsheetMeta(savedId);
+      const meta = await fetchSpreadsheetMeta(targetId);
+      localStorage.setItem(LAST_SPREADSHEET_STORAGE_KEY, meta.spreadsheetId);
       setSpreadsheetMeta(meta);
       await refreshAllData(meta);
-    } catch {
-      localStorage.removeItem(LAST_SPREADSHEET_STORAGE_KEY);
+    } catch (err) {
+      // Keep targetId in localStorage so user can retry or see why access failed (e.g. sheet not shared yet)
       setSpreadsheetMeta(null);
+      setRestoreError(
+        err instanceof Error
+          ? `ไม่สามารถเปิด Google Sheet ที่บันทึกไว้ได้: ${err.message} (ตรวจสอบว่าได้แชร์ไฟล์นี้ให้อีเมลของคุณแล้ว)`
+          : 'ไม่สามารถเชื่อมต่อ Google Sheet ที่บันทึกไว้ได้'
+      );
+    } finally {
+      setIsRestoringSheet(false);
     }
-  }, [refreshAllData]);
+  }, [getPreferredSpreadsheetId, refreshAllData]);
 
   useEffect(() => {
+    // Capture ?sheetId=... immediately even before login completes
+    getPreferredSpreadsheetId();
     const unsubscribe = initAuth(
       async (authedUser) => {
         setUser(authedUser);
@@ -111,13 +138,16 @@ export default function App() {
       }
     );
     return () => unsubscribe();
-  }, []);
+  }, [getPreferredSpreadsheetId]);
 
-  const handleLogin = async () => {
+  const handleLogin = async (forceSelectAccount = false) => {
     setIsLoggingIn(true);
     setAuthError(null);
     try {
-      const res = await googleSignIn();
+      const res = await googleSignIn({
+        loginHint: forceSelectAccount ? null : user?.email,
+        forceSelectAccount,
+      });
       if (res) {
         setUser(res.user);
         setNeedsAuth(false);
@@ -192,8 +222,21 @@ export default function App() {
       <AuthLandingView
         onLogin={handleLogin}
         isLoggingIn={isLoggingIn}
+        rememberedEmail={user?.email ?? null}
         errorMessage={authError}
       />
+    );
+  }
+
+  // Restoring saved Google Sheet connection right after sign-in
+  if (isRestoringSheet) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3 p-6">
+        <RefreshCw className="w-6 h-6 text-blue-700 animate-spin" />
+        <div className="text-sm font-medium text-slate-700">
+          กำลังเชื่อมต่อฐานข้อมูล Google Sheets ที่บันทึกไว้...
+        </div>
+      </div>
     );
   }
 
@@ -204,6 +247,8 @@ export default function App() {
         <SheetSetupScreen
           userEmail={user?.email ?? ''}
           userName={user?.displayName ?? ''}
+          initialSpreadsheetInput={getPreferredSpreadsheetId()}
+          initialError={restoreError}
           onSpreadsheetReady={handleSpreadsheetReady}
           onRequestConfirmation={setConfirmationRequest}
           onLogout={handleLogout}

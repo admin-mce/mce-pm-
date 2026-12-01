@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Database,
   FilePlus2,
@@ -12,11 +13,14 @@ import {
   createPMDatabaseSpreadsheet,
   fetchSpreadsheetMeta,
   initializeMissingPMTabs,
+  SheetsAuthError,
 } from '../services/sheetsApi';
 
 interface SheetSetupScreenProps {
   userEmail: string;
   userName: string;
+  initialSpreadsheetInput?: string;
+  initialError?: string | null;
   onSpreadsheetReady: (meta: SpreadsheetMeta) => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
   onLogout: () => void;
@@ -25,6 +29,8 @@ interface SheetSetupScreenProps {
 export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
   userEmail,
   userName,
+  initialSpreadsheetInput = '',
+  initialError = null,
   onSpreadsheetReady,
   onRequestConfirmation,
   onLogout,
@@ -33,19 +39,26 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
     `PM Machine Database (${new Date().getFullYear()})`
   );
   const [includeSampleMachines, setIncludeSampleMachines] = useState(true);
-  const [existingUrl, setExistingUrl] = useState('');
+  const [existingUrl, setExistingUrl] = useState(initialSpreadsheetInput);
   const [busyMode, setBusyMode] = useState<'create' | 'connect' | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [connectError, setConnectError] = useState<string | null>(initialError);
+  const [needsReauth, setNeedsReauth] = useState(false);
 
   const handleCreateNew = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setCreateError(null);
+    setConnectError(null);
+    setNeedsReauth(false);
     setBusyMode('create');
     try {
       const meta = await createPMDatabaseSpreadsheet(newSheetTitle, includeSampleMachines);
       onSpreadsheetReady(meta);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'ไม่สามารถสร้าง Google Sheet ได้');
+      if (err instanceof SheetsAuthError) {
+        setNeedsReauth(true);
+      }
+      setCreateError(err instanceof Error ? err.message : 'ไม่สามารถสร้าง Google Sheet ได้');
     } finally {
       setBusyMode(null);
     }
@@ -53,11 +66,15 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
 
   const handleConnectExisting = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreateError(null);
+    setConnectError(null);
+    setNeedsReauth(false);
+
     if (!existingUrl.trim()) {
-      setError('กรุณาวางลิงก์ หรือ Spreadsheet ID ของ Google Sheet');
+      setConnectError('กรุณาวางลิงก์ URL หรือ Spreadsheet ID ของ Google Sheet ก่อนกดปุ่ม');
       return;
     }
-    setError(null);
+
     setBusyMode('connect');
     try {
       const meta = await fetchSpreadsheetMeta(existingUrl);
@@ -67,6 +84,7 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
       if (!existingTitles.has(meta.tabs.machines)) missing.push(meta.tabs.machines);
       if (!existingTitles.has(meta.tabs.logs)) missing.push(meta.tabs.logs);
       if (!existingTitles.has(meta.tabs.checklists)) missing.push(meta.tabs.checklists);
+      if (!existingTitles.has(meta.tabs.users)) missing.push(meta.tabs.users);
 
       if (missing.length > 0) {
         onRequestConfirmation({
@@ -87,7 +105,10 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
         onSpreadsheetReady(meta);
       }
     } catch (err) {
-      setError(
+      if (err instanceof SheetsAuthError) {
+        setNeedsReauth(true);
+      }
+      setConnectError(
         err instanceof Error
           ? err.message
           : 'ไม่พบไฟล์ Google Sheet หรือบัญชีนี้ไม่มีสิทธิ์เข้าถึงไฟล์ดังกล่าว'
@@ -127,17 +148,13 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
             เชื่อมต่อฐานข้อมูล Google Sheets
           </h1>
           <p className="text-sm text-slate-600">
-            เลือกสร้างไฟล์ฐานข้อมูลใหม่พร้อมโครงสร้าง PM สำเร็จรูป หรือวางลิงก์ Google Sheet ที่มีอยู่แล้ว
+            กำลังใช้งานด้วยบัญชี <strong className="text-slate-900">{userEmail}</strong> —
+            เลือกสร้างไฟล์ฐานข้อมูลใหม่ หรือวางลิงก์ Google Sheet หลักที่แชร์ไว้แล้ว
           </p>
         </div>
 
-        {error && (
-          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+          {/* Option B first on mobile if URL was prefilled, or keep clean 2-col layout */}
           {/* Option A: Create New */}
           <form
             onSubmit={handleCreateNew}
@@ -153,7 +170,7 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
                     สร้าง Google Sheet ฐานข้อมูลใหม่
                   </h2>
                   <p className="text-xs text-slate-500">
-                    พร้อมใช้งานทันที ไม่ต้องตั้งค่าคอลัมน์เอง
+                    เหมาะสำหรับผู้ดูแลระบบที่ต้องการเริ่มสร้างฐานข้อมูลใหม่
                   </p>
                 </div>
               </div>
@@ -195,7 +212,13 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>
-                      <strong>Checklist_Templates</strong> — หัวข้อตรวจเช็กมาตรฐาน 10 รายการ
+                      <strong>Checklist_Templates</strong> — หัวข้อตรวจเช็ก MCE / KAESER 32 รายการ
+                    </span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      <strong>Users</strong> — รายชื่อช่างผู้ตรวจเช็ก (คอลัมน์ users)
                     </span>
                   </li>
                 </ul>
@@ -214,22 +237,42 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
               </label>
             </div>
 
-            <button
-              type="submit"
-              disabled={busyMode !== null}
-              className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 rounded-lg flex items-center justify-center gap-2 transition-colors"
-            >
-              {busyMode === 'create' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Database className="w-4 h-4" />
+            <div className="space-y-3">
+              {createError && (
+                <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{createError}</span>
+                  </div>
+                  {needsReauth && (
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-md"
+                    >
+                      ออกจากระบบเพื่อ Login และอนุญาตสิทธิ์ใหม่
+                    </button>
+                  )}
+                </div>
               )}
-              <span>
-                {busyMode === 'create'
-                  ? 'กำลังสร้างไฟล์ใน Google Drive...'
-                  : 'สร้างไฟล์ Google Sheet และเริ่มใช้งาน'}
-              </span>
-            </button>
+
+              <button
+                type="submit"
+                disabled={busyMode !== null}
+                className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 rounded-lg flex items-center justify-center gap-2 transition-colors"
+              >
+                {busyMode === 'create' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Database className="w-4 h-4" />
+                )}
+                <span>
+                  {busyMode === 'create'
+                    ? 'กำลังสร้างไฟล์ใน Google Drive...'
+                    : 'สร้างไฟล์ Google Sheet และเริ่มใช้งาน'}
+                </span>
+              </button>
+            </div>
           </form>
 
           {/* Option B: Connect Existing */}
@@ -247,7 +290,7 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
                     เชื่อมต่อ Google Sheet ที่มีอยู่แล้ว
                   </h2>
                   <p className="text-xs text-slate-500">
-                    ใช้ไฟล์เดิมที่มีอยู่ (เช่น ไฟล์รายชื่อลูกค้าหรือทะเบียนเครื่องจักรเดิม)
+                    สำหรับทีมช่างที่ต้องการเชื่อมไฟล์กลางของบริษัท (ต้องได้รับ Share เป็น Editor)
                   </p>
                 </div>
               </div>
@@ -259,7 +302,10 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
                 <input
                   type="text"
                   value={existingUrl}
-                  onChange={(e) => setExistingUrl(e.target.value)}
+                  onChange={(e) => {
+                    setExistingUrl(e.target.value);
+                    if (connectError) setConnectError(null);
+                  }}
                   placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
                   className="w-full h-11 px-3.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
                 />
@@ -268,28 +314,51 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-600 space-y-1.5 leading-relaxed">
                 <div className="font-semibold text-slate-800">หมายเหตุการเชื่อมต่อไฟล์เดิม:</div>
                 <p>
-                  • ระบบจะตรวจสอบชื่อแท็บภายในไฟล์จริง (เช่น <code className="font-mono">Customers</code>, <code className="font-mono">Machines</code>, <code className="font-mono">PM_Logs</code>) โดยไม่สมมติชื่อแท็บล่วงหน้า
+                  • ต้องให้เจ้าของไฟล์กด <strong>Share (แชร์)</strong> สิทธิ์ <strong>Editor</strong>{' '}
+                  ให้กับอีเมล <code className="font-mono">{userEmail}</code> ก่อน
                 </p>
                 <p>
-                  • หากไฟล์ของคุณยังไม่มีแท็บใด ระบบจะขออนุญาตเพื่อเพิ่มแท็บและหัวคอลัมน์ให้โดยอัตโนมัติ
+                  • ระบบจะตรวจสอบแท็บจริงภายในไฟล์ (<code className="font-mono">Customers</code>,{' '}
+                  <code className="font-mono">Machines</code>, <code className="font-mono">PM_Logs</code>,{' '}
+                  <code className="font-mono">Users</code>) และขออนุญาตเพิ่มแท็บที่ยังไม่มีให้อัตโนมัติ
                 </p>
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={busyMode !== null}
-              className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg flex items-center justify-center gap-2 transition-colors"
-            >
-              {busyMode === 'connect' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Link2 className="w-4 h-4" />
+            <div className="space-y-3">
+              {connectError && (
+                <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{connectError}</span>
+                  </div>
+                  {needsReauth && (
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-md"
+                    >
+                      ออกจากระบบเพื่อ Login และอนุญาตสิทธิ์ใหม่
+                    </button>
+                  )}
+                </div>
               )}
-              <span>
-                {busyMode === 'connect' ? 'กำลังตรวจสอบไฟล์...' : 'ตรวจสอบและเชื่อมต่อไฟล์นี้'}
-              </span>
-            </button>
+
+              <button
+                type="submit"
+                disabled={busyMode !== null}
+                className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg flex items-center justify-center gap-2 transition-colors"
+              >
+                {busyMode === 'connect' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Link2 className="w-4 h-4" />
+                )}
+                <span>
+                  {busyMode === 'connect' ? 'กำลังตรวจสอบไฟล์...' : 'ตรวจสอบและเชื่อมต่อไฟล์นี้'}
+                </span>
+              </button>
+            </div>
           </form>
         </div>
       </main>

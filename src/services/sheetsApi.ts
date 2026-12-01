@@ -178,16 +178,37 @@ async function authorizedFetch(url: string, options: RequestInit = {}) {
   }
 
   if (!res.ok) {
-    let message = `Google Sheets API Error (${res.status})`;
+    let rawMessage = `Google Sheets API Error (${res.status})`;
     try {
       const errBody = await res.json();
       if (errBody?.error?.message) {
-        message = errBody.error.message;
+        rawMessage = errBody.error.message;
       }
     } catch {
       // ignore json parse failure
     }
-    throw new Error(message);
+
+    const lower = rawMessage.toLowerCase();
+    if (
+      res.status === 403 &&
+      (lower.includes('insufficient') || lower.includes('scope'))
+    ) {
+      throw new SheetsAuthError(
+        'บัญชีนี้ยังไม่ได้อนุญาตสิทธิ์เข้าถึง Google Sheets ตอน Login กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ พร้อมติ๊กเลือกสิทธิ์ Google Sheets ครับ'
+      );
+    }
+    if (res.status === 403) {
+      throw new Error(
+        `ไม่มีสิทธิ์เปิดไฟล์ Google Sheet นี้ (${rawMessage}) — กรุณาให้เจ้าของไฟล์กด Share (แชร์) ให้อีเมลที่ใช้งานอยู่เป็น Editor ก่อนครับ`
+      );
+    }
+    if (res.status === 404) {
+      throw new Error(
+        'ไม่พบไฟล์ Google Sheet นี้ กรุณาตรวจสอบว่าลิงก์หรือ Spreadsheet ID ถูกต้อง'
+      );
+    }
+
+    throw new Error(rawMessage);
   }
 
   return res.json();

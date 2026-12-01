@@ -13,11 +13,16 @@ const auth = getAuth(app);
 
 export const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
 
-const provider = new GoogleAuthProvider();
-SCOPES.forEach((scope) => provider.addScope(scope));
-provider.setCustomParameters({
-  prompt: 'select_account',
-});
+function buildProvider(options?: { loginHint?: string | null; forceSelectAccount?: boolean }) {
+  const provider = new GoogleAuthProvider();
+  SCOPES.forEach((scope) => provider.addScope(scope));
+  if (options?.forceSelectAccount) {
+    provider.setCustomParameters({ prompt: 'select_account' });
+  } else if (options?.loginHint) {
+    provider.setCustomParameters({ login_hint: options.loginHint });
+  }
+  return provider;
+}
 
 // Flag to indicate if we are in the middle of a sign-in flow.
 let isSigningIn = false;
@@ -43,12 +48,16 @@ export const initAuth = (
   });
 };
 
-export const googleSignIn = async (): Promise<{
+export const googleSignIn = async (options?: {
+  loginHint?: string | null;
+  forceSelectAccount?: boolean;
+}): Promise<{
   user: User;
   accessToken: string;
 } | null> => {
   try {
     isSigningIn = true;
+    const provider = buildProvider(options);
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {

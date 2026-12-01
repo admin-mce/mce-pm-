@@ -3,14 +3,16 @@ import { ClipboardCheck, FileSpreadsheet, Smartphone, Wrench } from 'lucide-reac
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface AuthLandingViewProps {
-  onLogin: () => void;
+  onLogin: (forceSelectAccount?: boolean) => void;
   isLoggingIn: boolean;
+  rememberedEmail?: string | null;
   errorMessage?: string | null;
 }
 
 export const AuthLandingView: React.FC<AuthLandingViewProps> = ({
   onLogin,
   isLoggingIn,
+  rememberedEmail,
   errorMessage,
 }) => {
   return (
@@ -29,7 +31,7 @@ export const AuthLandingView: React.FC<AuthLandingViewProps> = ({
           </nav>
           <div className="shrink-0">
             <GoogleSignInButton
-              onClick={onLogin}
+              onClick={() => onLogin(false)}
               disabled={isLoggingIn}
               label={isLoggingIn ? 'กำลังเข้าสู่ระบบ...' : 'Sign in with Google'}
             />
@@ -59,15 +61,32 @@ export const AuthLandingView: React.FC<AuthLandingViewProps> = ({
               </div>
             )}
 
-            <div className="pt-2 flex flex-wrap items-center gap-4">
+            <div className="pt-2 flex flex-wrap items-center gap-3">
               <GoogleSignInButton
-                onClick={onLogin}
+                onClick={() => onLogin(false)}
                 disabled={isLoggingIn}
-                label={isLoggingIn ? 'กำลังเชื่อมต่อบัญชี Google...' : 'Sign in with Google'}
+                label={
+                  isLoggingIn
+                    ? 'กำลังเชื่อมต่อบัญชี Google...'
+                    : rememberedEmail
+                    ? `ดำเนินการต่อด้วย ${rememberedEmail}`
+                    : 'Sign in with Google'
+                }
               />
-              <span className="text-xs text-slate-500">
-                เข้าสู่ระบบด้วยบัญชี Google เพื่อเชื่อมต่อหรือสร้างไฟล์ Google Sheets ของคุณ
-              </span>
+              {rememberedEmail ? (
+                <button
+                  type="button"
+                  onClick={() => onLogin(true)}
+                  disabled={isLoggingIn}
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg"
+                >
+                  เปลี่ยนบัญชี Google อื่น
+                </button>
+              ) : (
+                <span className="text-xs text-slate-500">
+                  เข้าสู่ระบบด้วยบัญชี Google เพื่อเชื่อมต่อหรือสร้างไฟล์ Google Sheets ของคุณ
+                </span>
+              )}
             </div>
           </div>
 
