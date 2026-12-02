@@ -54,6 +54,7 @@ export function formatMeasurementsText(entry: PMCheckItemEntry, index: number): 
 }
 
 export function formatSingleItemCell(entry: PMCheckItemEntry, index: number): string {
+  if (!entry.result) return '';
   const choice =
     entry.selectedChoice?.trim() ||
     (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
@@ -96,9 +97,10 @@ export function buildLogItemRows(
 
   return entries.map((entry, idx) => {
     const order = entry.order ?? idx + 1;
-    const resultLabel =
-      entry.selectedChoice?.trim() ||
-      (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
+    const resultLabel = !entry.result
+      ? ''
+      : entry.selectedChoice?.trim() ||
+        (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
     const meas = formatMeasurementsOnly(entry, idx);
 
     return [
@@ -123,7 +125,7 @@ export function buildLogItemRows(
 export function formatCheckItemsForSheet(entries: PMCheckItemEntry[]): string {
   const passCount = entries.filter((e) => e.result === 'PASS').length;
   const fixCount = entries.filter((e) => e.result === 'FIX').length;
-  const naCount = entries.length - passCount - fixCount;
+  const naCount = entries.filter((e) => e.result === 'NA').length;
 
   const lines: string[] = [
     `สรุป: ผ่าน ${passCount} · แก้ไข/เปลี่ยน ${fixCount} · N/A ${naCount}`,
@@ -131,16 +133,19 @@ export function formatCheckItemsForSheet(entries: PMCheckItemEntry[]): string {
 
   entries.forEach((entry, index) => {
     const order = entry.order ?? index + 1;
-    const choice =
-      entry.selectedChoice?.trim() ||
-      (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
+    const choice = !entry.result
+      ? 'ยังไม่ตรวจ'
+      : entry.selectedChoice?.trim() ||
+        (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
 
     const statusBadge =
       entry.result === 'PASS'
         ? `[ผ่าน: ${choice}]`
         : entry.result === 'FIX'
         ? `[แก้ไข: ${choice}]`
-        : '[N/A]';
+        : entry.result === 'NA'
+        ? '[N/A]'
+        : '[ยังไม่ตรวจ]';
 
     const meas = formatMeasurementsOnly(entry, index);
     const segments = [`${order}. ${entry.itemName} — ${statusBadge}`];

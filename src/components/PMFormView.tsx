@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
-  CheckCheck,
   ClipboardCheck,
   MapPin,
   MessageSquarePlus,
@@ -97,12 +96,13 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     users[0]?.users || defaultTechnician
   );
   const [isCustomTechnician, setIsCustomTechnician] = useState<boolean>(false);
-  const [overallResult, setOverallResult] = useState<OverallPMResult>('PASS');
+  const [overallResult, setOverallResult] = useState<OverallPMResult | ''>('');
   const [findings, setFindings] = useState<string>('');
   const [actionTaken, setActionTaken] = useState<string>('');
   const [nextPMDate, setNextPMDate] = useState<string>(addDaysISO(getTodayISO(), 90));
   const [signatureName, setSignatureName] = useState<string>('');
   const [expandedNotes, setExpandedNotes] = useState<Record<number, boolean>>({});
+  const [showValidation, setShowValidation] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
@@ -170,8 +170,8 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           order: row.order,
           category: row.category,
           itemName: row.itemName,
-          result: 'PASS' as CheckItemResult,
-          selectedChoice: row.spec?.passLabel ?? 'O.K.',
+          result: '' as CheckItemResult,
+          selectedChoice: '',
           measurements: {},
           note: '',
         };
@@ -198,18 +198,21 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
       setIsCustomTechnician(
         Boolean(users.length > 0 && techName && !users.some((u) => u.users === techName))
       );
+      setShowValidation(false);
       setFormError(null);
       return;
     }
 
+    setOverallResult('');
+    setShowValidation(false);
     setCheckEntries(
       resolvedRows.map((row) => ({
         templateId: row.templateId,
         order: row.order,
         category: row.category,
         itemName: row.itemName,
-        result: 'PASS',
-        selectedChoice: row.spec?.passLabel ?? 'O.K.',
+        result: '',
+        selectedChoice: '',
         measurements: {},
         note: '',
       }))
@@ -308,13 +311,20 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
 
   const updateCheckResult = (
     idx: number,
-    result: CheckItemResult,
+    result: Exclude<CheckItemResult, ''>,
     choiceLabel: string
   ) => {
+    setFormError(null);
     setCheckEntries((prev) => {
-      const updated = prev.map((entry, i) =>
-        i === idx ? { ...entry, result, selectedChoice: choiceLabel } : entry
-      );
+      const updated = prev.map((entry, i) => {
+        if (i !== idx) return entry;
+        const isUnchecking = entry.result === result;
+        return {
+          ...entry,
+          result: isUnchecking ? ('' as CheckItemResult) : result,
+          selectedChoice: isUnchecking ? '' : choiceLabel,
+        };
+      });
       if (result === 'FIX' && overallResult === 'PASS') {
         setOverallResult('FIX_REQUIRED');
       }
@@ -344,17 +354,14 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     );
   };
 
-  const markAllPass = () => {
+  const clearAllChecks = () => {
     setCheckEntries((prev) =>
-      prev.map((e, i) => ({
+      prev.map((e) => ({
         ...e,
-        result: 'PASS',
-        selectedChoice: resolvedRows[i]?.spec?.passLabel ?? 'O.K.',
+        result: '',
+        selectedChoice: '',
       }))
     );
-    if (overallResult === 'FIX_REQUIRED') {
-      setOverallResult('PASS');
-    }
   };
 
   const groupedChecklist = useMemo(() => {
@@ -377,21 +384,48 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
 
   const passCount = checkEntries.filter((e) => e.result === 'PASS').length;
   const fixCount = checkEntries.filter((e) => e.result === 'FIX').length;
+  const naCount = checkEntries.filter((e) => e.result === 'NA').length;
+  const uncheckedCount = checkEntries.filter((e) => !e.result).length;
+  const checkedCount = checkEntries.length - uncheckedCount;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setSavedBanner(null);
+    setShowValidation(true);
 
     if (!selectedMachine) {
       setFormError('กรุณาเลือกเครื่องจักรที่ต้องการตรวจเช็ก PM');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (!technician.trim()) {
       setFormError('กรุณาระบุชื่อช่างผู้ตรวจเช็ก');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
+    const missingOrders = checkEntries
+      .map((entry, idx) => (!entry.result ? entry.order ?? idx + 1 : null))
+      .filter((n): n is number => n !== null);
+    if (missingOrders.length > 0) {
+      const preview = missingOrders.slice(0, 8).join(', ');
+      setFormError(
+        `กรุณากดเลือกผลตรวจเช็กให้ครบทุกข้อก่อนบันทึก (ยังไม่ได้เลือก ${missingOrders.length} ข้อ: ข้อ ${preview}${
+          missingOrders.length > 8 ? ' ...' : ''
+        })`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (!overallResult) {
+      setFormError('กรุณาเลือก "สรุปผลสภาพเครื่องจักร" ในหัวข้อที่ 4 ก่อนบันทึก');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const finalizedOverallResult: OverallPMResult = overallResult;
     const isEdit = Boolean(editingLog);
     const logId = editingLog
       ? editingLog.LogID
@@ -404,9 +438,9 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
       .join(' · ');
 
     const resultLabel =
-      overallResult === 'PASS'
+      finalizedOverallResult === 'PASS'
         ? 'ผ่านเกณฑ์ปกติ'
-        : overallResult === 'FIX_REQUIRED'
+        : finalizedOverallResult === 'FIX_REQUIRED'
         ? 'ต้องแก้ไขเพิ่มเติม'
         : 'ไม่ผ่าน — ระงับใช้งาน';
 
@@ -456,7 +490,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           CusID: selectedMachine.CusID,
           Technician: technician.trim(),
           PMType: pmType,
-          OverallResult: overallResult,
+          OverallResult: finalizedOverallResult,
           CheckItemsJSON: formatCheckItemsForSheet(checkEntries),
           MeterReading: meterSummary,
           Findings: findings.trim(),
@@ -498,6 +532,21 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           setActionTaken('');
           setTotalHrs('');
           setLoadHrs('');
+          setOverallResult('');
+          setShowValidation(false);
+          setExpandedNotes({});
+          setCheckEntries(
+            resolvedRows.map((row) => ({
+              templateId: row.templateId,
+              order: row.order,
+              category: row.category,
+              itemName: row.itemName,
+              result: '',
+              selectedChoice: '',
+              measurements: {},
+              note: '',
+            }))
+          );
         }
       },
     });
@@ -510,7 +559,8 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     setTerm('');
     setTotalHrs('');
     setLoadHrs('');
-    setOverallResult('PASS');
+    setOverallResult('');
+    setShowValidation(false);
     setFindings('');
     setActionTaken('');
     setNextPMDate(addDaysISO(getTodayISO(), 90));
@@ -867,19 +917,23 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               3. รายการตรวจเช็กมาตรฐาน MCE ({checkEntries.length} หัวข้อ)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              ปกติ/ผ่าน {passCount} · แก้ไข/เปลี่ยน {fixCount} · N/A{' '}
-              {checkEntries.length - passCount - fixCount}
+              ตรวจแล้ว {checkedCount}/{checkEntries.length} ข้อ ·{' '}
+              <span className={uncheckedCount > 0 ? 'font-semibold text-amber-700' : ''}>
+                ยังไม่เลือก {uncheckedCount}
+              </span>{' '}
+              · ปกติ/ผ่าน {passCount} · แก้ไข/เปลี่ยน {fixCount} · N/A {naCount}
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={markAllPass}
-            className="min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-          >
-            <CheckCheck className="w-4 h-4 text-emerald-700" />
-            <span>ติ๊ก O.K. ทั้งหมด</span>
-          </button>
+          {checkedCount > 0 && (
+            <button
+              type="button"
+              onClick={clearAllChecks}
+              className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <span>ล้างที่เลือกทั้งหมด</span>
+            </button>
+          )}
         </div>
 
         <div className="divide-y divide-slate-200">
@@ -894,20 +948,33 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                   const passLabel = row.spec?.passLabel ?? 'O.K.';
                   const altLabel = row.spec?.altLabel ?? 'แก้ไข';
                   const fields = row.spec?.fields ?? [];
+                  const isMissingChoice = showValidation && !entry.result;
                   const showNote =
                     Boolean(expandedNotes[index]) ||
                     entry.result === 'FIX' ||
                     Boolean(entry.note);
 
                   return (
-                    <div key={entry.templateId + index} className="p-4 sm:px-6 space-y-3">
+                    <div
+                      key={entry.templateId + index}
+                      className={`p-4 sm:px-6 space-y-3 ${
+                        isMissingChoice ? 'bg-amber-50/60' : ''
+                      }`}
+                    >
                       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div className="flex items-start gap-2.5 min-w-0">
                           <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums pt-0.5 w-6 shrink-0">
                             {row.order}.
                           </span>
-                          <div className="text-sm font-medium text-slate-900 leading-snug">
-                            {entry.itemName}
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-slate-900 leading-snug">
+                              {entry.itemName}
+                            </div>
+                            {isMissingChoice && (
+                              <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
+                                กรุณากดเลือกผลตรวจข้อนี้
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -1044,7 +1111,12 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-2">สรุปผลสภาพเครื่องจักร</label>
+          <label className="block text-xs font-medium text-slate-700 mb-2">
+            สรุปผลสภาพเครื่องจักร *
+            {showValidation && !overallResult && (
+              <span className="ml-2 text-amber-700 font-semibold">(กรุณาเลือกสรุปผล)</span>
+            )}
+          </label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"

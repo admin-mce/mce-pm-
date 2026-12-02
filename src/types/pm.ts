@@ -1,5 +1,5 @@
 export type MachineStatus = 'Normal' | 'Attention' | 'Breakdown';
-export type CheckItemResult = 'PASS' | 'FIX' | 'NA';
+export type CheckItemResult = 'PASS' | 'FIX' | 'NA' | '';
 export type OverallPMResult = 'PASS' | 'FIX_REQUIRED' | 'STOP_USE';
 
 export interface Customer {
