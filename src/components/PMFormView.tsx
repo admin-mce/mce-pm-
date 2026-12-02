@@ -41,8 +41,10 @@ import {
   formatCheckItemsForSheet,
   parseCheckItemsField,
 } from '../utils/checkItemsFormat';
+import { formatSignatureSummaryText } from '../utils/signature';
 import { addDaysISO, formatThaiDate, getTodayISO } from '../utils/date';
 import { PMLog } from '../types/pm';
+import { SignaturePad } from './SignaturePad';
 
 interface PMFormViewProps {
   meta: SpreadsheetMeta;
@@ -532,6 +534,10 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           label: 'ทีมรับผิดชอบคิว PM ถัดไป',
           value: nextAssignedTech.trim() || 'ยังไม่ระบุทีม',
         },
+        {
+          label: 'ลายเซ็นลูกค้า',
+          value: formatSignatureSummaryText(signatureName),
+        },
       ],
       confirmLabel: isEdit ? 'บันทึกการแก้ไขลง Google Sheets' : 'ยืนยันบันทึกลง Google Sheets',
       onConfirm: async () => {
@@ -590,6 +596,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           setTotalHrs('');
           setLoadHrs('');
           setOverallResult('');
+          setSignatureName('');
           setShowValidation(false);
           setExpandedNotes({});
           setCheckEntries(
@@ -1245,7 +1252,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
               กำหนดวัน PM ครั้งถัดไป
@@ -1283,18 +1290,10 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                 )}
             </select>
           </div>
+        </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Customer Signature (ชื่อผู้ลงนามฝั่งลูกค้า)
-            </label>
-            <input
-              type="text"
-              value={signatureName}
-              onChange={(e) => setSignatureName(e.target.value)}
-              className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-          </div>
+        <div className="pt-2 border-t border-slate-100">
+          <SignaturePad value={signatureName} onChange={setSignatureName} />
         </div>
 
         <div className="pt-2 flex flex-col sm:flex-row sm:justify-end gap-2.5">
