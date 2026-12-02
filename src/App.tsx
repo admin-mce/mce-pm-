@@ -83,6 +83,14 @@ export default function App() {
     [user?.email, users, user?.displayName]
   );
 
+  const assignedMachineIdsForAccess = useMemo(
+    () =>
+      new Set(
+        machines.filter((m) => doesMachineBelongToUser(m, userAccess, users)).map((m) => m.MachineID)
+      ),
+    [machines, userAccess, users]
+  );
+
   const needsDualUpgrade = Boolean(
     dualStorageStatus &&
       (!dualStorageStatus.hasWideLogColumns ||
@@ -388,13 +396,6 @@ export default function App() {
   const selectedLogCustomer = selectedLog
     ? customers.find((c) => c.CusID === selectedLog.CusID)
     : undefined;
-  const assignedMachineIdsForAccess = useMemo(
-    () =>
-      new Set(
-        machines.filter((m) => doesMachineBelongToUser(m, userAccess, users)).map((m) => m.MachineID)
-      ),
-    [machines, userAccess, users]
-  );
   const canEditSelectedLog = Boolean(
     selectedLog &&
       (userAccess.isAdmin ||
