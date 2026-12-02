@@ -377,8 +377,8 @@ export default function App() {
     },
     {
       id: 'customers',
-      label: 'ลูกค้า & ฐานข้อมูล',
-      shortLabel: 'ลูกค้า/ตั้งค่า',
+      label: userAccess.isAdmin ? 'ลูกค้า & ฐานข้อมูล' : 'ข้อมูลลูกค้า & ทีมช่าง',
+      shortLabel: userAccess.isAdmin ? 'ลูกค้า/ตั้งค่า' : 'ลูกค้า/ช่าง',
       icon: <Building2 className="w-5 h-5" />,
     },
   ];
@@ -387,7 +387,9 @@ export default function App() {
     dashboard: 'ภาพรวมการบำรุงรักษาเครื่องจักร',
     'pm-form': editingLog ? `แก้ไขใบงาน PM · ${editingLog.LogID}` : 'บันทึกผลตรวจเช็ก PM หน้างาน',
     machines: 'ทะเบียนเครื่องจักรและกำหนดการ PM',
-    customers: 'ฐานข้อมูลลูกค้าและตั้งค่า Google Sheet',
+    customers: userAccess.isAdmin
+      ? 'ฐานข้อมูลลูกค้าและตั้งค่า Google Sheet'
+      : 'ข้อมูลลูกค้าและรายชื่อทีมช่าง',
   };
 
   const selectedLogMachine = selectedLog
@@ -434,21 +436,23 @@ export default function App() {
         </nav>
 
         <div className="p-4 border-t border-slate-200 space-y-3">
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-            <div className="text-[11px] font-medium text-slate-500">Google Sheet ที่เชื่อมต่อ</div>
-            <div className="text-xs font-semibold text-slate-900 truncate" title={spreadsheetMeta.title}>
-              {spreadsheetMeta.title}
+          {userAccess.isAdmin && (
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+              <div className="text-[11px] font-medium text-slate-500">Google Sheet ที่เชื่อมต่อ</div>
+              <div className="text-xs font-semibold text-slate-900 truncate" title={spreadsheetMeta.title}>
+                {spreadsheetMeta.title}
+              </div>
+              <a
+                href={spreadsheetMeta.spreadsheetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-medium text-blue-700 hover:underline inline-flex items-center gap-1"
+              >
+                <span>เปิดสเปรดชีต</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
-            <a
-              href={spreadsheetMeta.spreadsheetUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs font-medium text-blue-700 hover:underline inline-flex items-center gap-1"
-            >
-              <span>เปิดสเปรดชีต</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
+          )}
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <div className="min-w-0 space-y-0.5">

@@ -404,6 +404,9 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
     });
   };
 
+  const effectiveSubTab =
+    !access.isAdmin && (subTab === 'checklists' || subTab === 'database') ? 'customers' : subTab;
+
   return (
     <div className="space-y-5 pb-20 lg:pb-6">
       {/* Sub-navigation */}
@@ -412,7 +415,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
           type="button"
           onClick={() => setSubTab('customers')}
           className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
-            subTab === 'customers' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+            effectiveSubTab === 'customers' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
           }`}
         >
           <Building2 className="w-4 h-4" />
@@ -422,36 +425,44 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
           type="button"
           onClick={() => setSubTab('users')}
           className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
-            subTab === 'users' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+            effectiveSubTab === 'users' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
           }`}
         >
           <Users className="w-4 h-4" />
           <span>ช่างผู้ตรวจเช็ก ({users.length})</span>
         </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('checklists')}
-          className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
-            subTab === 'checklists' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-          }`}
-        >
-          <ListChecks className="w-4 h-4" />
-          <span>หัวข้อ Checklist ({checklists.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('database')}
-          className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
-            subTab === 'database' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>ตั้งค่า Google Sheet</span>
-        </button>
+        {access.isAdmin && (
+          <>
+            <button
+              type="button"
+              onClick={() => setSubTab('checklists')}
+              className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+                effectiveSubTab === 'checklists'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600'
+              }`}
+            >
+              <ListChecks className="w-4 h-4" />
+              <span>หัวข้อ Checklist ({checklists.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('database')}
+              className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+                effectiveSubTab === 'database'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600'
+              }`}
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>ตั้งค่า Google Sheet</span>
+            </button>
+          </>
+        )}
       </div>
 
       {/* Sub-tab 1: Customers */}
-      {subTab === 'customers' && (
+      {effectiveSubTab === 'customers' && (
         <div className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
@@ -548,7 +559,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
       )}
 
       {/* Sub-tab: Users / Technicians */}
-      {subTab === 'users' && (
+      {effectiveSubTab === 'users' && (
         <div className="space-y-4">
           {/* Role Mapping Guide Banner */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -583,7 +594,9 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
             >
               <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700">
-                  รายชื่อทีมงานจากแท็บ {meta.tabs.users} ({users.length} คน)
+                  {access.isAdmin
+                    ? `รายชื่อทีมงานจากแท็บ ${meta.tabs.users} (${users.length} คน)`
+                    : `รายชื่อทีมงานและช่างผู้ตรวจเช็ก (${users.length} คน)`}
                 </span>
                 {access.isAdmin && !hasUsersTabInSheet && (
                   <button
@@ -853,8 +866,8 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
         </div>
       )}
 
-      {/* Sub-tab 2: Checklist Templates */}
-      {subTab === 'checklists' && (
+      {/* Sub-tab 2: Checklist Templates (Admin Only) */}
+      {access.isAdmin && effectiveSubTab === 'checklists' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div
             className={`${
@@ -957,8 +970,8 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
         </div>
       )}
 
-      {/* Sub-tab 3: Google Sheet Settings */}
-      {subTab === 'database' && (
+      {/* Sub-tab 3: Google Sheet Settings (Admin Only) */}
+      {access.isAdmin && effectiveSubTab === 'database' && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 max-w-2xl space-y-5">
           <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
