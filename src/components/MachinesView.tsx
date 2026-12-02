@@ -764,7 +764,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                   className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg"
                 >
                   <option value="">-- ยังไม่มอบหมายทีม / ช่าง --</option>
-                  <optgroup label="มอบหมายให้ทีม (ทุกคนในทีมเห็นและตรวจแทนกันได้)">
+                  <optgroup label="มอบหมายให้ทีม (ไม่ระบุคน — ทุกคนในทีมเห็นและตรวจแทนกันได้)">
                     {PM_TEAMS.map((teamCode) => (
                       <option key={teamCode} value={`ทีม ${teamCode}`}>
                         ทีม {teamCode}

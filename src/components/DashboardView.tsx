@@ -14,6 +14,7 @@ import {
   doesLogMatchAdminFilter,
   doesMachineBelongToUser,
   doesMachineMatchAdminFilter,
+  formatAssignedTargetLabel,
   normalizeTeamCode,
   PM_TEAMS,
 } from '../utils/access';
@@ -356,7 +357,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         )}
                         <span className="text-slate-300">·</span>
                         <span className="text-slate-700 font-medium">
-                          ผู้รับผิดชอบ: {machine.AssignedTech || 'ยังไม่ระบุ'}
+                          ผู้รับผิดชอบ: {formatAssignedTargetLabel(machine.AssignedTech, users)}
                         </span>
                       </div>
                       <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -445,7 +446,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {machine ? `${machine.MachineID} · ${machine.MachineName}` : log.MachineID}
                       </div>
                       <div className="text-xs text-slate-500 truncate">
-                        {customer ? customer.CusName : log.CusID} · ผู้ตรวจ: {log.Technician || '—'}
+                        {customer ? customer.CusName : log.CusID} · ผู้ตรวจ:{' '}
+                        {log.Technician ? formatAssignedTargetLabel(log.Technician, users) : '—'}
                       </div>
                     </div>
                     <div className="shrink-0">

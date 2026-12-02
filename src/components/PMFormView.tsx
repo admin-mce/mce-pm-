@@ -32,8 +32,10 @@ import {
 } from '../services/sheetsApi';
 import {
   doesMachineBelongToUser,
+  extractAssignedTeamCode,
   formatAssignedTargetLabel,
   normalizeTeamCode,
+  PM_TEAMS,
 } from '../utils/access';
 import {
   formatCheckItemsForSheet,
@@ -100,6 +102,8 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const [findings, setFindings] = useState<string>('');
   const [actionTaken, setActionTaken] = useState<string>('');
   const [nextPMDate, setNextPMDate] = useState<string>(addDaysISO(getTodayISO(), 90));
+  const [nextAssignedTech, setNextAssignedTech] = useState<string>('');
+  const [hasManuallySetNextTeam, setHasManuallySetNextTeam] = useState<boolean>(false);
   const [signatureName, setSignatureName] = useState<string>('');
   const [expandedNotes, setExpandedNotes] = useState<Record<number, boolean>>({});
   const [showValidation, setShowValidation] = useState<boolean>(false);
@@ -236,14 +240,40 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     }
   }, [editingLog, access.matchedUser, users, defaultTechnician, isCustomTechnician, technician]);
 
+  const resolveDefaultNextTeam = (machine?: Machine, techName?: string): string => {
+    if (machine?.AssignedTech) {
+      const directTeam = extractAssignedTeamCode(machine.AssignedTech);
+      if (directTeam) return `ทีม ${directTeam}`;
+      const matchedOwner = users.find(
+        (u) => u.users.trim().toLowerCase() === machine.AssignedTech!.trim().toLowerCase()
+      );
+      const ownerTeam = normalizeTeamCode(matchedOwner?.Team);
+      if (ownerTeam) return `ทีม ${ownerTeam}`;
+      return machine.AssignedTech.trim();
+    }
+    const activeTechName = (techName ?? technician).trim().toLowerCase();
+    const matchedInspector = users.find(
+      (u) => u.users.trim().toLowerCase() === activeTechName
+    );
+    const inspectorTeam = normalizeTeamCode(matchedInspector?.Team) || access.team;
+    return inspectorTeam ? `ทีม ${inspectorTeam}` : '';
+  };
+
   useEffect(() => {
-    if (editingLog) return;
+    if (editingLog) {
+      const m = machines.find((x) => x.MachineID === editingLog.MachineID);
+      setNextAssignedTech(resolveDefaultNextTeam(m, editingLog.Technician));
+      setHasManuallySetNextTeam(false);
+      return;
+    }
     if (preselectedMachineId) {
       const m = machines.find((x) => x.MachineID === preselectedMachineId);
       if (m) {
         setSelectedCusID(m.CusID);
         setSelectedMachineID(m.MachineID);
         setNextPMDate(addDaysISO(pmDate, m.PMCycleDays || 90));
+        setNextAssignedTech(resolveDefaultNextTeam(m));
+        setHasManuallySetNextTeam(false);
       }
     }
   }, [editingLog, preselectedMachineId, machines]);
@@ -295,10 +325,19 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     ? customerMap.get(selectedCusID)
     : undefined;
 
+  useEffect(() => {
+    if (editingLog || hasManuallySetNextTeam) return;
+    if (selectedMachine && !selectedMachine.AssignedTech) {
+      setNextAssignedTech(resolveDefaultNextTeam(selectedMachine, technician));
+    }
+  }, [technician, selectedMachine, editingLog, hasManuallySetNextTeam, users, access.team]);
+
   const handleSelectMachine = (machine: Machine) => {
     setSelectedMachineID(machine.MachineID);
     setSelectedCusID(machine.CusID);
     setNextPMDate(addDaysISO(pmDate, machine.PMCycleDays || 90));
+    setNextAssignedTech(resolveDefaultNextTeam(machine));
+    setHasManuallySetNextTeam(false);
     setFormError(null);
   };
 
@@ -479,9 +518,17 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           value: `${resultLabel} (O.K. ${passCount} · แก้ไข/เปลี่ยน ${fixCount})`,
         },
         { label: 'กำหนด PM ถัดไป', value: formatThaiDate(nextPMDate) },
+        {
+          label: 'ทีมรับผิดชอบคิว PM ถัดไป',
+          value: nextAssignedTech.trim() || 'ยังไม่ระบุทีม',
+        },
       ],
       confirmLabel: isEdit ? 'บันทึกการแก้ไขลง Google Sheets' : 'ยืนยันบันทึกลง Google Sheets',
       onConfirm: async () => {
+        const machineWithUpdatedTeam: Machine = {
+          ...selectedMachine,
+          AssignedTech: nextAssignedTech.trim(),
+        };
         const logPayload = {
           LogID: logId,
           Timestamp: editingLog?.Timestamp || new Date().toLocaleString('th-TH'),
@@ -508,7 +555,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               meta,
               editingLog!.rowNumber,
               logPayload,
-              selectedMachine,
+              machineWithUpdatedTeam,
               selectedCustomer,
               checkEntries,
               !hasNewerLogForMachine
@@ -516,7 +563,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           : await submitPMLogAndSyncMachine(
               meta,
               logPayload,
-              selectedMachine,
+              machineWithUpdatedTeam,
               selectedCustomer,
               checkEntries
             );
@@ -1180,7 +1227,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
               กำหนดวัน PM ครั้งถัดไป
@@ -1192,6 +1239,31 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               required
               className="w-full h-11 px-3 text-sm tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              ทีมรับผิดชอบคิว PM ถัดไป (ไม่ระบุรายคน)
+            </label>
+            <select
+              value={nextAssignedTech}
+              onChange={(e) => {
+                setNextAssignedTech(e.target.value);
+                setHasManuallySetNextTeam(true);
+              }}
+              className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              <option value="">-- ยังไม่ระบุทีม --</option>
+              {PM_TEAMS.map((teamCode) => (
+                <option key={teamCode} value={`ทีม ${teamCode}`}>
+                  ทีม {teamCode}
+                </option>
+              ))}
+              {nextAssignedTech &&
+                !PM_TEAMS.some((t) => `ทีม ${t}` === nextAssignedTech) && (
+                  <option value={nextAssignedTech}>{nextAssignedTech}</option>
+                )}
+            </select>
           </div>
 
           <div>

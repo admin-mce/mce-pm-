@@ -682,6 +682,12 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
     }))
     .filter((c) => c.CusID || c.CusName);
 
+  const machineHeaderRow = ((resultByKey.machines ?? [])[0] ?? []).map((h) => h.trim().toLowerCase());
+  const idxAssignedTech = machineHeaderRow.findIndex((h) =>
+    ['assignedtech', 'assigned', 'team', 'ผู้รับผิดชอบ', 'ทีมรับผิดชอบ', 'ทีม'].includes(h)
+  );
+  const assignedTechCol = idxAssignedTech >= 0 ? idxAssignedTech : 15;
+
   const machines: Machine[] = (resultByKey.machines ?? [])
     .slice(1)
     .map((row, idx) => {
@@ -705,7 +711,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
         PowerKW: (row[12] ?? '').trim(),
         VoltageV: (row[13] ?? '').trim(),
         PressureBar: (row[14] ?? '').trim(),
-        AssignedTech: (row[15] ?? '').trim(),
+        AssignedTech: (row[assignedTechCol] ?? '').trim(),
       };
     })
     .filter((m) => m.MachineID || m.MachineName);
@@ -954,6 +960,29 @@ export async function saveMachine(
   machine: Omit<Machine, 'rowNumber'>,
   existingRowNumber?: number
 ): Promise<void> {
+  // Ensure K1:P1 headers (including AssignedTech at P1) exist on older Machines tabs
+  try {
+    const headerRes = await authorizedFetch(
+      `${SHEETS_API_BASE}/${meta.spreadsheetId}/values/${encodeURIComponent(
+        `${escapeSheetName(meta.tabs.machines)}!A1:P1`
+      )}`
+    );
+    const headerRow: string[] = ((headerRes.values as string[][] | undefined) ?? [[]])[0] ?? [];
+    if (!(headerRow[15] ?? '').trim()) {
+      await authorizedFetch(
+        `${SHEETS_API_BASE}/${meta.spreadsheetId}/values/${encodeURIComponent(
+          `${escapeSheetName(meta.tabs.machines)}!P1`
+        )}?valueInputOption=RAW`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ values: [['AssignedTech']] }),
+        }
+      );
+    }
+  } catch {
+    // Non-blocking
+  }
+
   const row = [
     machine.MachineID,
     machine.CusID,
