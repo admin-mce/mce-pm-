@@ -84,7 +84,33 @@
   .no-print {
     display: none !important;
   }
+  html,
   body {
     background: #ffffff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .print-modal-root {
+    position: static !important;
+    inset: auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    display: block !important;
+  }
+  .print-modal-card {
+    max-width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  .print-modal-body {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .print-modal-body tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

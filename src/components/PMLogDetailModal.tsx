@@ -1,8 +1,9 @@
-import React from 'react';
-import { Edit3, Printer, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download, Edit3, Printer, X } from 'lucide-react';
 import { Customer, Machine, PMLog } from '../types/pm';
 import { formatMeasurementsText, parseCheckItemsField } from '../utils/checkItemsFormat';
 import { formatThaiDate } from '../utils/date';
+import { downloadMCEPrintableHtml } from '../utils/printReport';
 import {
   parseSignature,
   SIGNATURE_VIEWBOX_HEIGHT,
@@ -27,20 +28,58 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
   onEdit,
   onClose,
 }) => {
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPrintNotice(null);
+  }, [log?.LogID]);
+
   if (!log) return null;
 
   const items = parseCheckItemsField(log.CheckItemsJSON);
   const parsedSignature = parseSignature(log.SignatureName);
 
+  const handleDownloadReport = () => {
+    const filename = downloadMCEPrintableHtml(log, machine, customer, items);
+    setPrintNotice(
+      `ดาวน์โหลดไฟล์ใบงาน ${filename} เรียบร้อยแล้ว สามารถเปิดไฟล์แล้วกดพิมพ์หรือบันทึกเป็น PDF ได้ทันที`
+    );
+  };
+
+  const handlePrintClick = () => {
+    setPrintNotice(null);
+    let printTriggered = false;
+    const onBeforePrint = () => {
+      printTriggered = true;
+    };
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+
+    try {
+      window.print();
+    } catch {
+      printTriggered = false;
+    }
+
+    window.setTimeout(() => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      if (!printTriggered) {
+        const filename = downloadMCEPrintableHtml(log, machine, customer, items);
+        setPrintNotice(
+          `หน้าต่างแสดงตัวอย่างนี้บล็อกหน้าต่างสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ ${filename} ให้แทน — เปิดไฟล์ที่ดาวน์โหลดเพื่อสั่งพิมพ์/บันทึกเป็น PDF ได้เลย`
+        );
+      }
+    }, 350);
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4 print-modal-root"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full sm:max-w-4xl max-h-[94vh] bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 no-print">
-          <div className="min-w-0">
+      <div className="w-full sm:max-w-4xl max-h-[94vh] bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl flex flex-col overflow-hidden print-modal-card">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-5 py-3.5 border-b border-slate-200 no-print">
+          <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold text-slate-900 font-mono tabular-nums truncate">
               ใบรายงานผลตรวจเช็ก PM · {log.LogID}
             </h3>
@@ -48,12 +87,12 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
               วันที่ตรวจ {formatThaiDate(log.PMDate)} · {log.PMType}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {canEdit && onEdit && (
               <button
                 type="button"
                 onClick={() => onEdit(log)}
-                className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Edit3 className="w-4 h-4" />
                 <span>แก้ไขใบงาน</span>
@@ -61,7 +100,15 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
             )}
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={handleDownloadReport}
+              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-4 h-4" />
+              <span>ดาวน์โหลดไฟล์พิมพ์</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintClick}
               className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Printer className="w-4 h-4" />
@@ -70,7 +117,7 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
               aria-label="ปิด"
             >
               <X className="w-5 h-5" />
@@ -78,7 +125,13 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
           </div>
         </div>
 
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 text-sm">
+        {printNotice && (
+          <div className="px-4 sm:px-5 py-2.5 bg-blue-50 border-b border-blue-200 text-xs text-blue-900 no-print">
+            {printNotice}
+          </div>
+        )}
+
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 text-sm print-modal-body">
           {/* MCE Company Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b-2 border-slate-900">
             <div>
