@@ -1,11 +1,14 @@
+import { CheckItemResult } from '../types/pm';
+
 export interface MCEFieldSpec {
   key: string;
   label: string;
   unit?: string;
   placeholder?: string;
-  type?: 'text' | 'select';
+  type?: 'text' | 'number' | 'select';
   options?: string[];
   showWhen?: { key: string; equals: string };
+  showWhenResult?: CheckItemResult;
 }
 
 export interface MCEChecklistSpec {
@@ -30,9 +33,9 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'High Temp',
     hasChoiceButtons: true,
     fields: [
-      { key: 'loadTemp', label: 'Load', unit: '°C' },
-      { key: 'idleTemp', label: 'Idle', unit: '°C' },
-      { key: 'elementOpen', label: 'Working element open', unit: '°C' },
+      { key: 'loadTemp', label: 'Load', unit: '°C', type: 'number' },
+      { key: 'idleTemp', label: 'Idle', unit: '°C', type: 'number' },
+      { key: 'elementOpen', label: 'Working element open', unit: '°C', type: 'number' },
     ],
   },
   {
@@ -43,7 +46,20 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'Clean',
     altLabel: 'Leak',
     hasChoiceButtons: true,
-    fields: [],
+    fields: [
+      {
+        key: 'cleanDetail',
+        label: 'รายละเอียด (Clean)',
+        type: 'text',
+        showWhenResult: 'PASS',
+      },
+      {
+        key: 'leakValue',
+        label: 'ค่าตัวเลข (Leak)',
+        type: 'number',
+        showWhenResult: 'FIX',
+      },
+    ],
   },
   {
     order: 3,

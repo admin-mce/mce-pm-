@@ -38,6 +38,7 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
 
   const items = parseCheckItemsField(log.CheckItemsJSON);
   const parsedSignature = parseSignature(log.SignatureName);
+  const parsedTechSignature = parseSignature(log.TechnicianSignature);
 
   const handleDownloadReport = () => {
     const filename = downloadMCEPrintableHtml(log, machine, customer, items);
@@ -301,7 +302,45 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
             </div>
             <div>
               <div className="text-slate-500">Technician Signature</div>
-              <div className="font-semibold text-slate-900 mt-1">{log.Technician || '—'}</div>
+              {parsedTechSignature.paths.length > 0 ? (
+                <div className="mt-1 space-y-1">
+                  <div className="w-48 h-16 border-b border-slate-300 flex items-end">
+                    <svg
+                      viewBox={`0 0 ${SIGNATURE_VIEWBOX_WIDTH} ${SIGNATURE_VIEWBOX_HEIGHT}`}
+                      className="w-full h-full"
+                      aria-label="Technician Signature"
+                    >
+                      {parsedTechSignature.paths.map((d, i) => (
+                        <path
+                          key={i}
+                          d={d}
+                          fill="none"
+                          stroke="#0f172a"
+                          strokeWidth={2.4}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      ))}
+                    </svg>
+                  </div>
+                  <div className="font-semibold text-slate-900">
+                    ({log.Technician || parsedTechSignature.signerName || '—'})
+                  </div>
+                </div>
+              ) : parsedTechSignature.legacyImageUrl ? (
+                <div className="mt-1 space-y-1">
+                  <img
+                    src={parsedTechSignature.legacyImageUrl}
+                    alt="Technician Signature"
+                    className="max-h-16 border-b border-slate-300"
+                  />
+                  {log.Technician && (
+                    <div className="font-semibold text-slate-900">({log.Technician})</div>
+                  )}
+                </div>
+              ) : (
+                <div className="font-semibold text-slate-900 mt-1">{log.Technician || '—'}</div>
+              )}
               <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
                 Date: {formatThaiDate(log.PMDate)}
               </div>

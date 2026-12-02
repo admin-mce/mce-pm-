@@ -29,6 +29,9 @@ export function formatMeasurementsOnly(entry: PMCheckItemEntry, index: number): 
       if (f.showWhen && (m[f.showWhen.key] ?? '') !== f.showWhen.equals) {
         return;
       }
+      if (f.showWhenResult && f.showWhenResult !== entry.result) {
+        return;
+      }
       const val = m[f.key]?.trim();
       if (val) {
         parts.push(`${f.label}: ${val}${f.unit ? ` ${f.unit}` : ''}`);

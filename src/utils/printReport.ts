@@ -36,6 +36,7 @@ export function buildMCEPrintableHtml(
   items: PMCheckItemEntry[]
 ): string {
   const parsedSig = parseSignature(log.SignatureName);
+  const parsedTechSig = parseSignature(log.TechnicianSignature);
   const overall = getOverallResultLabel(log.OverallResult);
 
   const rowsHtml = items
@@ -67,42 +68,67 @@ export function buildMCEPrintableHtml(
     })
     .join('');
 
-  let signatureHtml = `<div style="margin-top:18px;font-weight:600;color:#0f172a;">${escapeHtml(
-    parsedSig.signerName || '____________________'
-  )}</div>`;
+  const buildSignatureMarkup = (
+    sig: ReturnType<typeof parseSignature>,
+    fallbackDisplay: string,
+    alwaysShowDisplayBelowDrawn: string
+  ) => {
+    if (sig.paths.length > 0) {
+      const pathsMarkup = sig.paths
+        .map(
+          (d) =>
+            `<path d="${escapeHtml(
+              d
+            )}" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />`
+        )
+        .join('');
+      const caption = alwaysShowDisplayBelowDrawn || sig.signerName;
+      return `
+        <div style="width:190px;height:64px;border-bottom:1px solid #cbd5e1;display:flex;align-items:flex-end;margin-top:4px;">
+          <svg viewBox="0 0 ${SIGNATURE_VIEWBOX_WIDTH} ${SIGNATURE_VIEWBOX_HEIGHT}" style="width:100%;height:100%;">
+            ${pathsMarkup}
+          </svg>
+        </div>
+        ${
+          caption
+            ? `<div style="margin-top:4px;font-weight:600;color:#0f172a;">(${escapeHtml(
+                caption
+              )})</div>`
+            : ''
+        }
+      `;
+    }
+    if (sig.legacyImageUrl) {
+      return `
+        <div style="margin-top:4px;">
+          <img src="${escapeHtml(
+            sig.legacyImageUrl
+          )}" alt="Signature" style="max-height:64px;border-bottom:1px solid #cbd5e1;" />
+        </div>
+        ${
+          alwaysShowDisplayBelowDrawn
+            ? `<div style="margin-top:4px;font-weight:600;color:#0f172a;">(${escapeHtml(
+                alwaysShowDisplayBelowDrawn
+              )})</div>`
+            : ''
+        }
+      `;
+    }
+    return `<div style="margin-top:18px;font-weight:600;color:#0f172a;">${escapeHtml(
+      fallbackDisplay || '____________________'
+    )}</div>`;
+  };
 
-  if (parsedSig.paths.length > 0) {
-    const pathsMarkup = parsedSig.paths
-      .map(
-        (d) =>
-          `<path d="${escapeHtml(
-            d
-          )}" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />`
-      )
-      .join('');
-    signatureHtml = `
-      <div style="width:190px;height:64px;border-bottom:1px solid #cbd5e1;display:flex;align-items:flex-end;margin-top:4px;">
-        <svg viewBox="0 0 ${SIGNATURE_VIEWBOX_WIDTH} ${SIGNATURE_VIEWBOX_HEIGHT}" style="width:100%;height:100%;">
-          ${pathsMarkup}
-        </svg>
-      </div>
-      ${
-        parsedSig.signerName
-          ? `<div style="margin-top:4px;font-weight:600;color:#0f172a;">(${escapeHtml(
-              parsedSig.signerName
-            )})</div>`
-          : ''
-      }
-    `;
-  } else if (parsedSig.legacyImageUrl) {
-    signatureHtml = `
-      <div style="margin-top:4px;">
-        <img src="${escapeHtml(
-          parsedSig.legacyImageUrl
-        )}" alt="Customer Signature" style="max-height:64px;border-bottom:1px solid #cbd5e1;" />
-      </div>
-    `;
-  }
+  const techSignatureHtml = buildSignatureMarkup(
+    parsedTechSig,
+    log.Technician || '—',
+    log.Technician || ''
+  );
+  const signatureHtml = buildSignatureMarkup(
+    parsedSig,
+    parsedSig.signerName || '____________________',
+    parsedSig.signerName
+  );
 
   return `<!doctype html>
 <html lang="th">
@@ -316,7 +342,7 @@ export function buildMCEPrintableHtml(
       </div>
       <div>
         <div style="color:#64748b;">Technician Signature</div>
-        <div style="font-weight:600;margin-top:18px;">${escapeHtml(log.Technician || '—')}</div>
+        ${techSignatureHtml}
         <div style="font-size:10px;color:#94a3b8;margin-top:2px;">Date: ${escapeHtml(
           formatThaiDate(log.PMDate)
         )}</div>

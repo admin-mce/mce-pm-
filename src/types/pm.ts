@@ -71,6 +71,7 @@ export interface PMLog {
   ActionTaken: string;
   NextPMDate: string;
   SignatureName: string;
+  TechnicianSignature?: string;
   ATTN?: string;
   Term?: string;
   TotalHrs?: string;

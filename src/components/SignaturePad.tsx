@@ -12,6 +12,11 @@ import {
 interface SignaturePadProps {
   value: string;
   onChange: (serializedValue: string) => void;
+  label?: string;
+  signerNameLabel?: string;
+  showSignerNameInput?: boolean;
+  modalTitle?: string;
+  emptyHint?: string;
 }
 
 function drawStrokesOnCanvas(
@@ -66,7 +71,15 @@ function drawStrokesOnCanvas(
   ctx.restore();
 }
 
-export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) => {
+export const SignaturePad: React.FC<SignaturePadProps> = ({
+  value,
+  onChange,
+  label = 'Customer Signature (ลายเซ็นลูกค้า)',
+  signerNameLabel = 'ชื่อผู้ลงนามฝั่งลูกค้า (ตัวบรรจง — ไม่บังคับ)',
+  showSignerNameInput = true,
+  modalTitle = 'ลงลายเซ็นลูกค้า (Customer Signature)',
+  emptyHint = 'ใช้นิ้ว ปากกา หรือเมาส์เซ็นชื่อในกรอบนี้',
+}) => {
   const parsed = parseSignature(value);
   const [paths, setPaths] = useState<string[]>(parsed.paths);
   const [signerName, setSignerName] = useState<string>(parsed.signerName);
@@ -225,9 +238,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-slate-700">
-            Customer Signature (ลายเซ็นลูกค้า)
-          </label>
+          <label className="text-xs font-medium text-slate-700">{label}</label>
           <span
             className={`text-[11px] font-medium ${
               hasSignature ? 'text-emerald-700' : 'text-slate-400'
@@ -293,23 +304,25 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
         {!hasSignature && !isDrawing && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 text-slate-400">
             <PenTool className="w-4 h-4" />
-            <span className="text-xs font-medium">ใช้นิ้ว ปากกา หรือเมาส์เซ็นชื่อในกรอบนี้</span>
+            <span className="text-xs font-medium">{emptyHint}</span>
           </div>
         )}
       </div>
 
       {/* Optional Printed Name Underneath */}
-      <div className="max-w-xl">
-        <label className="block text-[11px] font-medium text-slate-500 mb-1">
-          ชื่อผู้ลงนามฝั่งลูกค้า (ตัวบรรจง — ไม่บังคับ)
-        </label>
-        <input
-          type="text"
-          value={signerName}
-          onChange={(e) => handleSignerNameChange(e.target.value)}
-          className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-        />
-      </div>
+      {showSignerNameInput && (
+        <div className="max-w-xl">
+          <label className="block text-[11px] font-medium text-slate-500 mb-1">
+            {signerNameLabel}
+          </label>
+          <input
+            type="text"
+            value={signerName}
+            onChange={(e) => handleSignerNameChange(e.target.value)}
+            className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+          />
+        </div>
+      )}
 
       {/* Fullscreen Modal Signature Pad for Mobile / Tablet */}
       {isExpanded && (
@@ -321,9 +334,7 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({ value, onChange }) =
           <div className="w-full max-w-3xl bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden flex flex-col">
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  ลงลายเซ็นลูกค้า (Customer Signature)
-                </h3>
+                <h3 className="text-sm font-semibold text-slate-900">{modalTitle}</h3>
                 <p className="text-xs text-slate-500">
                   เซ็นชื่อบนพื้นที่ด้านล่างแล้วกดปุ่มเสร็จสิ้น
                 </p>

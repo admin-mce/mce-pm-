@@ -77,7 +77,13 @@ export const PM_LOG_BASE_HEADERS = [
 export const PM_LOG_WIDE_ITEM_HEADERS = MCE_CHECKLIST_SPECS.map(
   (s) => `${s.order}. ${s.itemName}`
 );
-export const PM_LOG_HEADERS = [...PM_LOG_BASE_HEADERS, ...PM_LOG_WIDE_ITEM_HEADERS];
+export const PM_LOG_WIDE_COL_COUNT =
+  PM_LOG_BASE_HEADERS.length + PM_LOG_WIDE_ITEM_HEADERS.length;
+export const PM_LOG_HEADERS = [
+  ...PM_LOG_BASE_HEADERS,
+  ...PM_LOG_WIDE_ITEM_HEADERS,
+  'TechnicianSignature',
+];
 
 export const PM_LOG_ITEM_HEADERS = [
   'LogID',
@@ -742,6 +748,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
         Term: (row[15] ?? '').trim(),
         TotalHrs: (row[16] ?? '').trim(),
         LoadHrs: (row[17] ?? '').trim(),
+        TechnicianSignature: (row[50] ?? '').trim(),
       };
     })
     .filter((l) => l.LogID || l.MachineID)
@@ -797,7 +804,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
   }
 
   const logHeaderRow = (resultByKey.logs ?? [])[0] ?? [];
-  const hasWideLogColumns = logHeaderRow.length >= PM_LOG_HEADERS.length;
+  const hasWideLogColumns = logHeaderRow.length >= PM_LOG_WIDE_COL_COUNT;
   const hasLogItemsTab = existingSet.has(meta.tabs.logItems);
   const existingItemLogIds = new Set(
     (resultByKey.logItems ?? []).slice(1).map((r) => (r[0] ?? '').trim()).filter(Boolean)
@@ -810,7 +817,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
     const machineId = (row[3] ?? '').trim();
     if (!logId && !machineId) return;
     const isJsonCell = (row[8] ?? '').trim().startsWith('[');
-    const missingWide = row.length < PM_LOG_HEADERS.length;
+    const missingWide = row.length < PM_LOG_WIDE_COL_COUNT;
     const missingInItemsTab = Boolean(logId) && !existingItemLogIds.has(logId);
     if (isJsonCell || missingWide || missingInItemsTab) {
       logsNeedingMigrationCount += 1;
@@ -1060,6 +1067,10 @@ export async function ensureDualPMStorageStructure(
       range: `${escapeSheetName(meta.tabs.logs)}!S1:AX1`,
       values: [PM_LOG_WIDE_ITEM_HEADERS],
     },
+    {
+      range: `${escapeSheetName(meta.tabs.logs)}!AY1`,
+      values: [['TechnicianSignature']],
+    },
   ];
 
   if (!logItemsSheet) {
@@ -1114,6 +1125,7 @@ export async function submitPMLogAndSyncMachine(
     log.TotalHrs ?? '',
     log.LoadHrs ?? '',
     ...wideItemCells,
+    log.TechnicianSignature ?? '',
   ];
 
   await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logs, [logRow]);
@@ -1189,13 +1201,14 @@ export async function updatePMLogAndSyncMachine(
     log.TotalHrs ?? '',
     log.LoadHrs ?? '',
     ...wideItemCells,
+    log.TechnicianSignature ?? '',
   ];
 
   await updateRow(
     activeMeta.spreadsheetId,
     activeMeta.tabs.logs,
     existingRowNumber,
-    'AX',
+    'AY',
     logRow
   );
 

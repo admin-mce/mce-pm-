@@ -107,6 +107,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const [nextAssignedTech, setNextAssignedTech] = useState<string>('');
   const [hasManuallySetNextTeam, setHasManuallySetNextTeam] = useState<boolean>(false);
   const [signatureName, setSignatureName] = useState<string>('');
+  const [technicianSignature, setTechnicianSignature] = useState<string>('');
   const [expandedNotes, setExpandedNotes] = useState<Record<number, boolean>>({});
   const [showValidation, setShowValidation] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -201,6 +202,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         editingLog.NextPMDate || addDaysISO(editingLog.PMDate || getTodayISO(), 90)
       );
       setSignatureName(editingLog.SignatureName ?? '');
+      setTechnicianSignature(editingLog.TechnicianSignature ?? '');
       const techName = editingLog.Technician || defaultTechnician;
       setTechnician(techName);
       setIsCustomTechnician(
@@ -352,20 +354,40 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     }
   };
 
+  const sanitizeDecimalInput = (raw: string): string => {
+    let cleaned = raw.replace(/[^0-9.-]/g, '');
+    const isNegative = cleaned.startsWith('-');
+    cleaned = cleaned.replace(/-/g, '');
+    const dotIdx = cleaned.indexOf('.');
+    if (dotIdx !== -1) {
+      cleaned = cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '');
+    }
+    return (isNegative ? '-' : '') + cleaned;
+  };
+
   const updateCheckResult = (
     idx: number,
     result: Exclude<CheckItemResult, ''>,
     choiceLabel: string
   ) => {
     setFormError(null);
+    const specFields = resolvedRows[idx]?.spec?.fields ?? [];
     setCheckEntries((prev) => {
       const updated = prev.map((entry, i) => {
         if (i !== idx) return entry;
         const isUnchecking = entry.result === result;
+        const nextResult: CheckItemResult = isUnchecking ? '' : result;
+        const nextMeasurements = { ...(entry.measurements ?? {}) };
+        specFields.forEach((f) => {
+          if (f.showWhenResult && f.showWhenResult !== nextResult) {
+            delete nextMeasurements[f.key];
+          }
+        });
         return {
           ...entry,
-          result: isUnchecking ? ('' as CheckItemResult) : result,
+          result: nextResult,
           selectedChoice: isUnchecking ? '' : choiceLabel,
+          measurements: nextMeasurements,
         };
       });
       if (result === 'FIX' && overallResult === 'PASS') {
@@ -375,15 +397,21 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     });
   };
 
-  const updateMeasurement = (idx: number, fieldKey: string, value: string) => {
+  const updateMeasurement = (
+    idx: number,
+    fieldKey: string,
+    value: string,
+    fieldType?: 'text' | 'number' | 'select'
+  ) => {
+    const normalizedValue = fieldType === 'number' ? sanitizeDecimalInput(value) : value;
     setCheckEntries((prev) =>
       prev.map((entry, i) => {
         if (i !== idx) return entry;
         const nextMeasurements = {
           ...(entry.measurements ?? {}),
-          [fieldKey]: value,
+          [fieldKey]: normalizedValue,
         };
-        if (fieldKey === 'oilType' && value !== 'อื่นๆ') {
+        if (fieldKey === 'oilType' && normalizedValue !== 'อื่นๆ') {
           nextMeasurements.oilTypeOther = '';
         }
         return {
@@ -535,6 +563,10 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           value: nextAssignedTech.trim() || 'ยังไม่ระบุทีม',
         },
         {
+          label: 'ลายเซ็นช่างผู้ตรวจเช็ก',
+          value: formatSignatureSummaryText(technicianSignature),
+        },
+        {
           label: 'ลายเซ็นลูกค้า',
           value: formatSignatureSummaryText(signatureName),
         },
@@ -560,6 +592,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           ActionTaken: actionTaken.trim(),
           NextPMDate: nextPMDate,
           SignatureName: signatureName.trim(),
+          TechnicianSignature: technicianSignature.trim(),
           ATTN: attn.trim(),
           Term: term.trim(),
           TotalHrs: totalHrs.trim(),
@@ -597,6 +630,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           setLoadHrs('');
           setOverallResult('');
           setSignatureName('');
+          setTechnicianSignature('');
           setShowValidation(false);
           setExpandedNotes({});
           setCheckEntries(
@@ -629,6 +663,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     setActionTaken('');
     setNextPMDate(addDaysISO(getTodayISO(), 90));
     setSignatureName('');
+    setTechnicianSignature('');
     setFormError(null);
     onCancelEdit?.();
   };
@@ -1013,11 +1048,18 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                   const altLabel = row.spec?.altLabel ?? 'แก้ไข';
                   const hasChoiceButtons = row.spec?.hasChoiceButtons !== false;
                   const fields = row.spec?.fields ?? [];
-                  const visibleFields = fields.filter(
-                    (field) =>
-                      !field.showWhen ||
-                      (entry.measurements?.[field.showWhen.key] ?? '') === field.showWhen.equals
-                  );
+                  const visibleFields = fields.filter((field) => {
+                    if (
+                      field.showWhen &&
+                      (entry.measurements?.[field.showWhen.key] ?? '') !== field.showWhen.equals
+                    ) {
+                      return false;
+                    }
+                    if (field.showWhenResult && field.showWhenResult !== entry.result) {
+                      return false;
+                    }
+                    return true;
+                  });
                   const isMissingChoice = hasChoiceButtons && showValidation && !entry.result;
                   const showNote =
                     Boolean(expandedNotes[index]) ||
@@ -1126,7 +1168,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                                   <select
                                     value={val}
                                     onChange={(e) =>
-                                      updateMeasurement(index, field.key, e.target.value)
+                                      updateMeasurement(index, field.key, e.target.value, field.type)
                                     }
                                     className="w-full h-10 px-2.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
                                   >
@@ -1140,11 +1182,21 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                                   <div className="relative flex items-center">
                                     <input
                                       type="text"
+                                      inputMode={field.type === 'number' ? 'decimal' : undefined}
                                       value={val}
                                       onChange={(e) =>
-                                        updateMeasurement(index, field.key, e.target.value)
+                                        updateMeasurement(
+                                          index,
+                                          field.key,
+                                          e.target.value,
+                                          field.type
+                                        )
                                       }
-                                      className="w-full h-10 px-2.5 text-xs font-mono tabular-nums bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                                      className={`w-full h-10 px-2.5 text-xs ${
+                                        field.type === 'text'
+                                          ? 'font-sans'
+                                          : 'font-mono tabular-nums'
+                                      } bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white`}
                                     />
                                   </div>
                                 )}
@@ -1292,7 +1344,23 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           </div>
         </div>
 
-        <div className="pt-2 border-t border-slate-100">
+        <div className="pt-2 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="space-y-2">
+            <SignaturePad
+              value={technicianSignature}
+              onChange={setTechnicianSignature}
+              label="Technician Signature (ลายเซ็นช่างผู้ตรวจเช็ก)"
+              modalTitle="ลงลายเซ็นช่างผู้ตรวจเช็ก (Technician Signature)"
+              showSignerNameInput={false}
+              emptyHint="เซ็นชื่อช่างผู้ตรวจเช็กในกรอบนี้"
+            />
+            {technician && (
+              <div className="text-[11px] text-slate-500">
+                ช่างผู้ตรวจเช็ก: <span className="font-semibold text-slate-800">{technician}</span>
+              </div>
+            )}
+          </div>
+
           <SignaturePad value={signatureName} onChange={setSignatureName} />
         </div>
 
