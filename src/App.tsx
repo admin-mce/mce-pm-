@@ -35,6 +35,7 @@ import { MachinesView } from './components/MachinesView';
 import { CustomersAndSettingsView } from './components/CustomersAndSettingsView';
 import { ConfirmSheetActionModal } from './components/ConfirmSheetActionModal';
 import { PMLogDetailModal } from './components/PMLogDetailModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   doesLogBelongToUser,
   doesMachineBelongToUser,
@@ -499,6 +500,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={handleRefreshClick}

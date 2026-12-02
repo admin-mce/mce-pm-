@@ -347,8 +347,8 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Adjusted',
     hasChoiceButtons: false,
     fields: [
-      { key: 'starDeltaSec', label: 'Setting', unit: 'sec.' },
-      { key: 'idlingMin', label: 'Idling', unit: 'min.' },
+      { key: 'starDeltaSec', label: 'Setting', unit: 'sec.', type: 'number' },
+      { key: 'idlingMin', label: 'Idling', unit: 'min.', type: 'number' },
     ],
   },
   {
@@ -398,9 +398,9 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Check',
     hasChoiceButtons: true,
     fields: [
-      { key: 'dutyPercent', label: 'Duty cycle', unit: '%' },
-      { key: 'motorStart', label: 'Motor start', unit: 'Times' },
-      { key: 'motorStartPerDay', label: 'Motor start / Day', unit: 'Times' },
+      { key: 'dutyPercent', label: 'Duty cycle', unit: '%', type: 'number' },
+      { key: 'motorStart', label: 'Motor start', unit: 'Times', type: 'number' },
+      { key: 'motorStartPerDay', label: 'Motor start / Day', unit: 'Times', type: 'number' },
     ],
   },
   {
