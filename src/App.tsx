@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { getAccessToken, googleSignIn, initAuth, logout } from './services/auth';
 import {
+  convertLegacyPMLogsToReadable,
   fetchSpreadsheetMeta,
   loadAllPMData,
   SheetsAuthError,
@@ -69,6 +70,11 @@ export default function App() {
   const userAccess = useMemo(
     () => resolveUserAccess(user?.email, users, user?.displayName),
     [user?.email, users, user?.displayName]
+  );
+
+  const legacyJsonLogs = useMemo(
+    () => logs.filter((l) => l.CheckItemsJSON.trim().startsWith('[')),
+    [logs]
   );
 
   const getPreferredSpreadsheetId = useCallback((): string => {
@@ -230,6 +236,24 @@ export default function App() {
     if (spreadsheetMeta) {
       await refreshAllData(spreadsheetMeta);
     }
+  };
+
+  const handleConvertLegacyLogs = () => {
+    if (!spreadsheetMeta || legacyJsonLogs.length === 0) return;
+    setConfirmationRequest({
+      title: 'แปลงข้อมูลเก่าในแท็บ PM_Logs ให้อ่านง่าย',
+      description: `ระบบจะแปลงคอลัมน์ CheckItems ของใบงานเดิมจำนวน ${legacyJsonLogs.length} แถว จากรหัส JSON เป็นข้อความรายการข้อ 1–32 ที่อ่านง่ายใน Google Sheets (ข้อมูลในแอปยังเปิดดูและพิมพ์ได้เหมือนเดิม)`,
+      sheetTabSummary: `แท็บ: ${spreadsheetMeta.tabs.logs} · คอลัมน์ I`,
+      details: [
+        { label: 'จำนวนแถวที่จะอัปเดต', value: `${legacyJsonLogs.length} รายการ` },
+        { label: 'หัวคอลัมน์ใหม่', value: 'CheckItems' },
+      ],
+      confirmLabel: 'แปลงข้อมูลให้อ่านง่ายทันที',
+      onConfirm: async () => {
+        await convertLegacyPMLogsToReadable(spreadsheetMeta, logs);
+        await refreshAllData(spreadsheetMeta);
+      },
+    });
   };
 
   // Show loading shell briefly until Firebase checks initial state
@@ -459,6 +483,22 @@ export default function App() {
                 className="px-3 py-1.5 text-xs font-semibold bg-white border border-red-300 rounded-lg shrink-0"
               >
                 ลองใหม่
+              </button>
+            </div>
+          )}
+
+          {userAccess.isAdmin && legacyJsonLogs.length > 0 && (
+            <div className="mb-5 p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>
+                พบข้อมูลเก่าในแท็บ <strong className="font-mono">{spreadsheetMeta.tabs.logs}</strong>{' '}
+                จำนวน <strong>{legacyJsonLogs.length}</strong> แถว ที่ยังเก็บเป็นรหัส JSON (ดูยากใน Google Sheet)
+              </span>
+              <button
+                type="button"
+                onClick={handleConvertLegacyLogs}
+                className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg shrink-0 self-start sm:self-center"
+              >
+                แปลงข้อมูลเก่าให้อ่านง่ายทันที
               </button>
             </div>
           )}

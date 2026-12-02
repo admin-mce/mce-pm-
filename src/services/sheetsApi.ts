@@ -11,6 +11,7 @@ import {
   TechUser,
 } from '../types/pm';
 import { addDaysISO, getTodayISO } from '../utils/date';
+import { formatCheckItemsForSheet, parseCheckItemsField } from '../utils/checkItemsFormat';
 import { clearAccessToken, getAccessToken } from './auth';
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -874,4 +875,37 @@ export async function submitPMLogAndSyncMachine(
     },
     machine.rowNumber
   );
+}
+
+export async function convertLegacyPMLogsToReadable(
+  meta: SpreadsheetMeta,
+  logs: PMLog[]
+): Promise<number> {
+  const legacyLogs = logs.filter((l) => l.CheckItemsJSON.trim().startsWith('['));
+  const data: Array<{ range: string; values: string[][] }> = [
+    {
+      range: `${escapeSheetName(meta.tabs.logs)}!I1`,
+      values: [['CheckItems']],
+    },
+  ];
+
+  legacyLogs.forEach((log) => {
+    const parsed = parseCheckItemsField(log.CheckItemsJSON);
+    if (parsed.length > 0 && log.rowNumber >= 2) {
+      data.push({
+        range: `${escapeSheetName(meta.tabs.logs)}!I${log.rowNumber}`,
+        values: [[formatCheckItemsForSheet(parsed)]],
+      });
+    }
+  });
+
+  await authorizedFetch(`${SHEETS_API_BASE}/${meta.spreadsheetId}/values:batchUpdate`, {
+    method: 'POST',
+    body: JSON.stringify({
+      valueInputOption: 'RAW',
+      data,
+    }),
+  });
+
+  return legacyLogs.length;
 }
