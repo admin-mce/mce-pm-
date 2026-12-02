@@ -200,6 +200,7 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
                           </span>
                         )}
                         {item.result === 'NA' && <span className="text-slate-400">N/A</span>}
+                        {!item.result && <span className="text-slate-500">บันทึกค่า</span>}
                       </td>
                       <td className="py-2 px-3 font-mono text-slate-700 tabular-nums">
                         {detailText || '—'}

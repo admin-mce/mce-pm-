@@ -26,6 +26,9 @@ export function formatMeasurementsOnly(entry: PMCheckItemEntry, index: number): 
     const seenKeys = new Set<string>();
     spec.fields.forEach((f) => {
       seenKeys.add(f.key);
+      if (f.showWhen && (m[f.showWhen.key] ?? '') !== f.showWhen.equals) {
+        return;
+      }
       const val = m[f.key]?.trim();
       if (val) {
         parts.push(`${f.label}: ${val}${f.unit ? ` ${f.unit}` : ''}`);
@@ -54,17 +57,20 @@ export function formatMeasurementsText(entry: PMCheckItemEntry, index: number): 
 }
 
 export function formatSingleItemCell(entry: PMCheckItemEntry, index: number): string {
-  if (!entry.result) return '';
-  const choice =
-    entry.selectedChoice?.trim() ||
-    (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
-
   const meas = formatMeasurementsOnly(entry, index);
   const note = entry.note?.trim() ?? '';
 
   const details: string[] = [];
   if (meas) details.push(meas);
   if (note) details.push(`หมายเหตุ: ${note}`);
+
+  if (!entry.result) {
+    return details.join(' · ');
+  }
+
+  const choice =
+    entry.selectedChoice?.trim() ||
+    (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
 
   if (details.length === 0) {
     return choice;
@@ -97,11 +103,17 @@ export function buildLogItemRows(
 
   return entries.map((entry, idx) => {
     const order = entry.order ?? idx + 1;
+    const spec = MCE_SPEC_BY_ID.get(entry.templateId) ?? MCE_SPEC_BY_ORDER.get(order);
+    const meas = formatMeasurementsOnly(entry, idx);
+    const note = entry.note?.trim() ?? '';
     const resultLabel = !entry.result
-      ? ''
+      ? spec?.hasChoiceButtons === false || meas || note
+        ? 'บันทึกค่า'
+        : ''
       : entry.selectedChoice?.trim() ||
         (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
-    const meas = formatMeasurementsOnly(entry, idx);
+    const statusGroup =
+      entry.result || (spec?.hasChoiceButtons === false ? 'MEASUREMENT' : '');
 
     return [
       log.LogID,
@@ -115,9 +127,9 @@ export function buildLogItemRows(
       entry.category,
       entry.itemName,
       resultLabel,
-      entry.result,
+      statusGroup,
       meas,
-      entry.note?.trim() ?? '',
+      note,
     ];
   });
 }
@@ -133,8 +145,11 @@ export function formatCheckItemsForSheet(entries: PMCheckItemEntry[]): string {
 
   entries.forEach((entry, index) => {
     const order = entry.order ?? index + 1;
+    const spec = MCE_SPEC_BY_ID.get(entry.templateId) ?? MCE_SPEC_BY_ORDER.get(order);
     const choice = !entry.result
-      ? 'ยังไม่ตรวจ'
+      ? spec?.hasChoiceButtons === false
+        ? 'บันทึกค่า'
+        : 'ยังไม่ตรวจ'
       : entry.selectedChoice?.trim() ||
         (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
 
@@ -145,6 +160,8 @@ export function formatCheckItemsForSheet(entries: PMCheckItemEntry[]): string {
         ? `[แก้ไข: ${choice}]`
         : entry.result === 'NA'
         ? '[N/A]'
+        : spec?.hasChoiceButtons === false
+        ? '[บันทึกค่า]'
         : '[ยังไม่ตรวจ]';
 
     const meas = formatMeasurementsOnly(entry, index);
@@ -176,7 +193,7 @@ export function parseCheckItemsField(raw: string | undefined | null): PMCheckIte
 
   // Parse human-readable multi-line format
   const lineRegex =
-    /^(\d+)\.\s+(.+?)\s+—\s+\[(ผ่าน|แก้ไข|N\/A)(?::\s*([^\]]+))?\](?:\s*\|\s*(.*))?$/;
+    /^(\d+)\.\s+(.+?)\s+—\s+\[(ผ่าน|แก้ไข|N\/A|บันทึกค่า|ยังไม่ตรวจ)(?::\s*([^\]]+))?\](?:\s*\|\s*(.*))?$/;
 
   const entries: PMCheckItemEntry[] = [];
   const lines = trimmed.split(/\r?\n/);
@@ -192,7 +209,13 @@ export function parseCheckItemsField(raw: string | undefined | null): PMCheckIte
     const itemName = match[2].trim();
     const statusWord = match[3];
     const result: CheckItemResult =
-      statusWord === 'ผ่าน' ? 'PASS' : statusWord === 'แก้ไข' ? 'FIX' : 'NA';
+      statusWord === 'ผ่าน'
+        ? 'PASS'
+        : statusWord === 'แก้ไข'
+        ? 'FIX'
+        : statusWord === 'N/A'
+        ? 'NA'
+        : '';
     const selectedChoice = (match[4] ?? (result === 'NA' ? 'N/A' : '')).trim();
     const tail = (match[5] ?? '').trim();
 

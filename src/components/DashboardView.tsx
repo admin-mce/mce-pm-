@@ -181,7 +181,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   return (
                     <option key={u.UserID + u.rowNumber} value={u.users}>
                       คิวของ: {u.users}
-                      {teamCode ? ` (ทีม ${teamCode})` : ''}
+                      {teamCode ? ` (และทีม ${teamCode})` : ''}
                     </option>
                   );
                 })}
@@ -286,7 +286,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-2.5">
               <CalendarClock className="w-4 h-4 text-slate-500 shrink-0" />
               <h2 className="text-base font-semibold text-slate-900">
-                {access.isAdmin ? 'คิวงานตรวจเช็ก PM ทั้งหมด' : 'คิวงานตรวจเช็ก PM ของคุณ'}
+                {access.isAdmin
+                  ? 'คิวงานตรวจเช็ก PM ทั้งหมด'
+                  : access.team
+                  ? `คิวงานตรวจเช็ก PM ทีม ${access.team}`
+                  : 'คิวงานตรวจเช็ก PM ของคุณ'}
               </h2>
             </div>
             <button
@@ -304,6 +308,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <p className="text-sm text-slate-600">
                 {access.isAdmin
                   ? 'ยังไม่มีข้อมูลเครื่องจักรใน Google Sheet'
+                  : access.team
+                  ? `ยังไม่มีเครื่องจักรที่ได้รับมอบหมายให้ทีม ${access.team} ในขณะนี้`
                   : 'ยังไม่มีเครื่องจักรที่ได้รับมอบหมายให้คุณในขณะนี้'}
               </p>
               {access.isAdmin && (
@@ -396,7 +402,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-2.5">
               <FileText className="w-4 h-4 text-slate-500 shrink-0" />
               <h2 className="text-base font-semibold text-slate-900">
-                {access.isAdmin ? 'ประวัติบันทึก PM ล่าสุด' : 'ประวัติ PM ของคุณล่าสุด'}
+                {access.isAdmin
+                  ? 'ประวัติบันทึก PM ล่าสุด'
+                  : access.team
+                  ? `ประวัติ PM ทีม ${access.team} ล่าสุด`
+                  : 'ประวัติ PM ของคุณล่าสุด'}
               </h2>
             </div>
             <button

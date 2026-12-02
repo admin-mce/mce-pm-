@@ -301,7 +301,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                     return (
                       <option key={u.UserID + u.rowNumber} value={u.users}>
                         {u.users}
-                        {teamCode ? ` (ทีม ${teamCode})` : ''}
+                        {teamCode ? ` (และทีม ${teamCode})` : ''}
                       </option>
                     );
                   })}

@@ -164,7 +164,9 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                 ? row.spec?.passLabel ?? 'O.K.'
                 : prev.result === 'FIX'
                 ? row.spec?.altLabel ?? 'แก้ไข'
-                : 'N/A'),
+                : prev.result === 'NA'
+                ? 'N/A'
+                : ''),
             measurements: prev.measurements ?? {},
             note: prev.note ?? '',
           };
@@ -373,17 +375,20 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
 
   const updateMeasurement = (idx: number, fieldKey: string, value: string) => {
     setCheckEntries((prev) =>
-      prev.map((entry, i) =>
-        i === idx
-          ? {
-              ...entry,
-              measurements: {
-                ...(entry.measurements ?? {}),
-                [fieldKey]: value,
-              },
-            }
-          : entry
-      )
+      prev.map((entry, i) => {
+        if (i !== idx) return entry;
+        const nextMeasurements = {
+          ...(entry.measurements ?? {}),
+          [fieldKey]: value,
+        };
+        if (fieldKey === 'oilType' && value !== 'อื่นๆ') {
+          nextMeasurements.oilTypeOther = '';
+        }
+        return {
+          ...entry,
+          measurements: nextMeasurements,
+        };
+      })
     );
   };
 
@@ -421,11 +426,14 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     return groups;
   }, [checkEntries, resolvedRows]);
 
+  const rowHasChoices = (idx: number) => resolvedRows[idx]?.spec?.hasChoiceButtons !== false;
+
   const passCount = checkEntries.filter((e) => e.result === 'PASS').length;
   const fixCount = checkEntries.filter((e) => e.result === 'FIX').length;
   const naCount = checkEntries.filter((e) => e.result === 'NA').length;
-  const uncheckedCount = checkEntries.filter((e) => !e.result).length;
-  const checkedCount = checkEntries.length - uncheckedCount;
+  const totalCheckableCount = checkEntries.filter((_, idx) => rowHasChoices(idx)).length;
+  const uncheckedCount = checkEntries.filter((e, idx) => rowHasChoices(idx) && !e.result).length;
+  const checkedCount = totalCheckableCount - uncheckedCount;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -445,7 +453,9 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     }
 
     const missingOrders = checkEntries
-      .map((entry, idx) => (!entry.result ? entry.order ?? idx + 1 : null))
+      .map((entry, idx) =>
+        rowHasChoices(idx) && !entry.result ? entry.order ?? idx + 1 : null
+      )
       .filter((n): n is number => n !== null);
     if (missingOrders.length > 0) {
       const preview = missingOrders.slice(0, 8).join(', ');
@@ -964,7 +974,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               3. รายการตรวจเช็กมาตรฐาน MCE ({checkEntries.length} หัวข้อ)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              ตรวจแล้ว {checkedCount}/{checkEntries.length} ข้อ ·{' '}
+              ตรวจแล้ว {checkedCount}/{totalCheckableCount} ข้อ ·{' '}
               <span className={uncheckedCount > 0 ? 'font-semibold text-amber-700' : ''}>
                 ยังไม่เลือก {uncheckedCount}
               </span>{' '}
@@ -994,8 +1004,14 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                 {group.items.map(({ entry, row, index }) => {
                   const passLabel = row.spec?.passLabel ?? 'O.K.';
                   const altLabel = row.spec?.altLabel ?? 'แก้ไข';
+                  const hasChoiceButtons = row.spec?.hasChoiceButtons !== false;
                   const fields = row.spec?.fields ?? [];
-                  const isMissingChoice = showValidation && !entry.result;
+                  const visibleFields = fields.filter(
+                    (field) =>
+                      !field.showWhen ||
+                      (entry.measurements?.[field.showWhen.key] ?? '') === field.showWhen.equals
+                  );
+                  const isMissingChoice = hasChoiceButtons && showValidation && !entry.result;
                   const showNote =
                     Boolean(expandedNotes[index]) ||
                     entry.result === 'FIX' ||
@@ -1026,49 +1042,51 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <div
-                            className="grid grid-cols-3 gap-1.5 flex-1 sm:flex-none"
-                            role="group"
-                            aria-label={entry.itemName}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => updateCheckResult(index, 'PASS', passLabel)}
-                              className={`min-h-[44px] lg:min-h-[38px] px-3 sm:px-4 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
-                                entry.result === 'PASS'
-                                  ? 'bg-emerald-700 border-emerald-700 text-white'
-                                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                              }`}
+                          {hasChoiceButtons && (
+                            <div
+                              className="grid grid-cols-3 gap-1.5 flex-1 sm:flex-none"
+                              role="group"
+                              aria-label={entry.itemName}
                             >
-                              <Check className="w-3.5 h-3.5 shrink-0" />
-                              <span>{passLabel}</span>
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => updateCheckResult(index, 'PASS', passLabel)}
+                                className={`min-h-[44px] lg:min-h-[38px] px-3 sm:px-4 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
+                                  entry.result === 'PASS'
+                                    ? 'bg-emerald-700 border-emerald-700 text-white'
+                                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                <span>{passLabel}</span>
+                              </button>
 
-                            <button
-                              type="button"
-                              onClick={() => updateCheckResult(index, 'FIX', altLabel)}
-                              className={`min-h-[44px] lg:min-h-[38px] px-3 sm:px-4 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
-                                entry.result === 'FIX'
-                                  ? 'bg-amber-600 border-amber-600 text-white'
-                                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              <Wrench className="w-3.5 h-3.5 shrink-0" />
-                              <span>{altLabel}</span>
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => updateCheckResult(index, 'FIX', altLabel)}
+                                className={`min-h-[44px] lg:min-h-[38px] px-3 sm:px-4 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
+                                  entry.result === 'FIX'
+                                    ? 'bg-amber-600 border-amber-600 text-white'
+                                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <Wrench className="w-3.5 h-3.5 shrink-0" />
+                                <span>{altLabel}</span>
+                              </button>
 
-                            <button
-                              type="button"
-                              onClick={() => updateCheckResult(index, 'NA', 'N/A')}
-                              className={`min-h-[44px] lg:min-h-[38px] px-3 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center whitespace-nowrap ${
-                                entry.result === 'NA'
-                                  ? 'bg-slate-700 border-slate-700 text-white'
-                                  : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              <span>N/A</span>
-                            </button>
-                          </div>
+                              <button
+                                type="button"
+                                onClick={() => updateCheckResult(index, 'NA', 'N/A')}
+                                className={`min-h-[44px] lg:min-h-[38px] px-3 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center justify-center whitespace-nowrap ${
+                                  entry.result === 'NA'
+                                    ? 'bg-slate-700 border-slate-700 text-white'
+                                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                <span>N/A</span>
+                              </button>
+                            </div>
+                          )}
 
                           <button
                             type="button"
@@ -1088,9 +1106,9 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                       </div>
 
                       {/* Structured Measurements for this item */}
-                      {fields.length > 0 && (
+                      {visibleFields.length > 0 && (
                         <div className="sm:pl-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                          {fields.map((field) => {
+                          {visibleFields.map((field) => {
                             const val = entry.measurements?.[field.key] ?? '';
                             return (
                               <div key={field.key} className="space-y-1">

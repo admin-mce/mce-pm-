@@ -5,6 +5,7 @@ export interface MCEFieldSpec {
   placeholder?: string;
   type?: 'text' | 'select';
   options?: string[];
+  showWhen?: { key: string; equals: string };
 }
 
 export interface MCEChecklistSpec {
@@ -198,7 +199,12 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
         key: 'oilType',
         label: 'Type',
         type: 'select',
-        options: ['', 'MOH', 'S-570', 'S-460', 'FG'],
+        options: ['', 'MOH', 'S-570', 'S-460', 'FG', 'อื่นๆ'],
+      },
+      {
+        key: 'oilTypeOther',
+        label: 'ระบุ Type อื่นๆ',
+        showWhen: { key: 'oilType', equals: 'อื่นๆ' },
       },
     ],
   },
@@ -249,7 +255,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     itemName: 'Check control transformer and power supply',
     passLabel: 'O.K.',
     altLabel: 'Abnormal',
-    hasChoiceButtons: true,
+    hasChoiceButtons: false,
     fields: [
       { key: 'primaryV', label: 'Primary', unit: 'V.' },
       { key: 'secondaryV', label: 'Secondary', unit: 'V.' },
@@ -263,17 +269,11 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     itemName: 'Check current and voltage of air compressor',
     passLabel: 'O.K.',
     altLabel: 'Abnormal',
-    hasChoiceButtons: true,
+    hasChoiceButtons: false,
     fields: [
       { key: 'vL1L2', label: 'L1-L2', unit: 'V.' },
       { key: 'vL2L3', label: 'L2-L3', unit: 'V.' },
       { key: 'vL1L3', label: 'L1-L3', unit: 'V.' },
-      { key: 'aL1Load', label: 'L1 On-load', unit: 'A.' },
-      { key: 'aL1Idle', label: 'L1 Idle', unit: 'A.' },
-      { key: 'aL2Load', label: 'L2 On-load', unit: 'A.' },
-      { key: 'aL2Idle', label: 'L2 Idle', unit: 'A.' },
-      { key: 'aL3Load', label: 'L3 On-load', unit: 'A.' },
-      { key: 'aL3Idle', label: 'L3 Idle', unit: 'A.' },
     ],
   },
   {
@@ -283,8 +283,16 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     itemName: 'Rate current (On-load and idle)',
     passLabel: 'O.K.',
     altLabel: 'Abnormal',
-    hasChoiceButtons: true,
-    fields: [{ key: 'rateCurrent', label: 'Rate current', unit: 'A.' }],
+    hasChoiceButtons: false,
+    fields: [
+      { key: 'rateCurrent', label: 'Rate current', unit: 'A.' },
+      { key: 'aL1Load', label: 'L1 On-load', unit: 'A.' },
+      { key: 'aL1Idle', label: 'L1 Idle', unit: 'A.' },
+      { key: 'aL2Load', label: 'L2 On-load', unit: 'A.' },
+      { key: 'aL2Idle', label: 'L2 Idle', unit: 'A.' },
+      { key: 'aL3Load', label: 'L3 On-load', unit: 'A.' },
+      { key: 'aL3Idle', label: 'L3 Idle', unit: 'A.' },
+    ],
   },
   {
     order: 25,
@@ -293,7 +301,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     itemName: 'Check pressure setting',
     passLabel: 'O.K.',
     altLabel: 'Adjusted',
-    hasChoiceButtons: true,
+    hasChoiceButtons: false,
     fields: [
       { key: 'onLoadBar', label: 'On-load', unit: 'bar./psi' },
       { key: 'idleBar', label: 'Idle', unit: 'bar./psi' },
@@ -306,7 +314,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     itemName: 'Check setting overload protection trigger',
     passLabel: 'O.K.',
     altLabel: 'Adjusted',
-    hasChoiceButtons: true,
+    hasChoiceButtons: false,
     fields: [
       { key: 'motorL1', label: 'Motor L1', unit: 'A.' },
       { key: 'motorL2', label: 'Motor L2', unit: 'A.' },
@@ -321,7 +329,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     itemName: 'Check setting star-delta time relay/idling time relay',
     passLabel: 'O.K.',
     altLabel: 'Adjusted',
-    hasChoiceButtons: true,
+    hasChoiceButtons: false,
     fields: [
       { key: 'starDeltaSec', label: 'Setting', unit: 'sec.' },
       { key: 'idlingMin', label: 'Idling', unit: 'min.' },

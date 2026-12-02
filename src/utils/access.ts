@@ -17,7 +17,7 @@ export function extractAssignedTeamCode(raw?: string | null): string {
   if (!raw) return '';
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  const hasExplicitPrefix = /^(ทีม|team)\b/i.test(trimmed);
+  const hasExplicitPrefix = /^(ทีม|team)/i.test(trimmed);
   const code = normalizeTeamCode(trimmed);
   if (!code) return '';
   if (hasExplicitPrefix || KNOWN_TEAM_SET.has(code)) {
@@ -219,7 +219,24 @@ export function doesMachineMatchAdminFilter(
     return members.has(assignedRaw.toLowerCase());
   }
 
-  return assignedRaw.toLowerCase() === filterValue.trim().toLowerCase();
+  if (!assignedRaw) return false;
+  const filterLower = filterValue.trim().toLowerCase();
+  if (assignedRaw.toLowerCase() === filterLower) return true;
+
+  // If filtering by a specific user who belongs to a Team, include their Team's & teammates' queues
+  const selectedUser = users.find(
+    (u) =>
+      u.users.trim().toLowerCase() === filterLower ||
+      (u.Email && u.Email.trim().toLowerCase() === filterLower)
+  );
+  const userTeam = normalizeTeamCode(selectedUser?.Team);
+  if (userTeam) {
+    if (extractAssignedTeamCode(assignedRaw) === userTeam) return true;
+    const members = getTeamMemberIdentifiers(userTeam, users);
+    if (members.has(assignedRaw.toLowerCase())) return true;
+  }
+
+  return false;
 }
 
 export function doesLogMatchAdminFilter(
@@ -243,5 +260,21 @@ export function doesLogMatchAdminFilter(
     return members.has(logTechRaw.toLowerCase());
   }
 
-  return logTechRaw.toLowerCase() === filterValue.trim().toLowerCase();
+  const filterLower = filterValue.trim().toLowerCase();
+  if (logTechRaw.toLowerCase() === filterLower) return true;
+
+  // If filtering by a specific user who belongs to a Team, include their Team's & teammates' logs
+  const selectedUser = users.find(
+    (u) =>
+      u.users.trim().toLowerCase() === filterLower ||
+      (u.Email && u.Email.trim().toLowerCase() === filterLower)
+  );
+  const userTeam = normalizeTeamCode(selectedUser?.Team);
+  if (userTeam) {
+    if (extractAssignedTeamCode(logTechRaw) === userTeam) return true;
+    const members = getTeamMemberIdentifiers(userTeam, users);
+    if (members.has(logTechRaw.toLowerCase())) return true;
+  }
+
+  return false;
 }
