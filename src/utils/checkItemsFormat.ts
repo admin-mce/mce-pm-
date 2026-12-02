@@ -1,43 +1,123 @@
-import { MCE_SPEC_BY_ID, MCE_SPEC_BY_ORDER } from '../data/mceChecklistSchema';
-import { CheckItemResult, PMCheckItemEntry } from '../types/pm';
+import {
+  MCE_CHECKLIST_SPECS,
+  MCE_SPEC_BY_ID,
+  MCE_SPEC_BY_ORDER,
+} from '../data/mceChecklistSchema';
+import {
+  CheckItemResult,
+  Customer,
+  Machine,
+  PMCheckItemEntry,
+  PMLog,
+} from '../types/pm';
 
-export function formatMeasurementsText(entry: PMCheckItemEntry, index: number): string {
-  const parts: string[] = [];
-
+export function formatMeasurementsOnly(entry: PMCheckItemEntry, index: number): string {
   if (entry.measurementSummary?.trim()) {
-    parts.push(entry.measurementSummary.trim());
-  } else {
-    const m = entry.measurements ?? {};
-    const spec =
-      MCE_SPEC_BY_ID.get(entry.templateId) ??
-      MCE_SPEC_BY_ORDER.get(entry.order ?? index + 1);
-
-    if (spec) {
-      const seenKeys = new Set<string>();
-      spec.fields.forEach((f) => {
-        seenKeys.add(f.key);
-        const val = m[f.key]?.trim();
-        if (val) {
-          parts.push(`${f.label}: ${val}${f.unit ? ` ${f.unit}` : ''}`);
-        }
-      });
-      Object.entries(m).forEach(([k, v]) => {
-        if (!seenKeys.has(k) && v?.trim()) {
-          parts.push(`${k}: ${v.trim()}`);
-        }
-      });
-    } else {
-      Object.entries(m).forEach(([k, v]) => {
-        if (v?.trim()) parts.push(`${k}: ${v.trim()}`);
-      });
-    }
+    return entry.measurementSummary.trim();
   }
 
-  if (entry.note?.trim()) {
-    parts.push(entry.note.trim());
+  const m = entry.measurements ?? {};
+  const spec =
+    MCE_SPEC_BY_ID.get(entry.templateId) ??
+    MCE_SPEC_BY_ORDER.get(entry.order ?? index + 1);
+
+  const parts: string[] = [];
+  if (spec) {
+    const seenKeys = new Set<string>();
+    spec.fields.forEach((f) => {
+      seenKeys.add(f.key);
+      const val = m[f.key]?.trim();
+      if (val) {
+        parts.push(`${f.label}: ${val}${f.unit ? ` ${f.unit}` : ''}`);
+      }
+    });
+    Object.entries(m).forEach(([k, v]) => {
+      if (!seenKeys.has(k) && v?.trim()) {
+        parts.push(`${k}: ${v.trim()}`);
+      }
+    });
+  } else {
+    Object.entries(m).forEach(([k, v]) => {
+      if (v?.trim()) parts.push(`${k}: ${v.trim()}`);
+    });
   }
 
   return parts.join(' · ');
+}
+
+export function formatMeasurementsText(entry: PMCheckItemEntry, index: number): string {
+  const parts: string[] = [];
+  const meas = formatMeasurementsOnly(entry, index);
+  if (meas) parts.push(meas);
+  if (entry.note?.trim()) parts.push(entry.note.trim());
+  return parts.join(' · ');
+}
+
+export function formatSingleItemCell(entry: PMCheckItemEntry, index: number): string {
+  const choice =
+    entry.selectedChoice?.trim() ||
+    (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
+
+  const meas = formatMeasurementsOnly(entry, index);
+  const note = entry.note?.trim() ?? '';
+
+  const details: string[] = [];
+  if (meas) details.push(meas);
+  if (note) details.push(`หมายเหตุ: ${note}`);
+
+  if (details.length === 0) {
+    return choice;
+  }
+  return `${choice} (${details.join(' · ')})`;
+}
+
+export function buildWideItemCells(entries: PMCheckItemEntry[]): string[] {
+  const byOrder = new Map<number, { entry: PMCheckItemEntry; idx: number }>();
+  entries.forEach((entry, idx) => {
+    const order = entry.order ?? idx + 1;
+    byOrder.set(order, { entry, idx });
+  });
+
+  return MCE_CHECKLIST_SPECS.map((spec, specIdx) => {
+    const found = byOrder.get(spec.order);
+    if (!found) return '';
+    return formatSingleItemCell(found.entry, found.idx >= 0 ? found.idx : specIdx);
+  });
+}
+
+export function buildLogItemRows(
+  log: Pick<PMLog, 'LogID' | 'PMDate' | 'CusID' | 'MachineID' | 'Technician'>,
+  machine: Pick<Machine, 'Model' | 'MachineName'> | undefined,
+  customer: Pick<Customer, 'CusName'> | undefined,
+  entries: PMCheckItemEntry[]
+): string[][] {
+  const modelLabel = machine?.Model || machine?.MachineName || '';
+  const cusName = customer?.CusName || '';
+
+  return entries.map((entry, idx) => {
+    const order = entry.order ?? idx + 1;
+    const resultLabel =
+      entry.selectedChoice?.trim() ||
+      (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
+    const meas = formatMeasurementsOnly(entry, idx);
+
+    return [
+      log.LogID,
+      log.PMDate,
+      log.CusID,
+      cusName,
+      log.MachineID,
+      modelLabel,
+      log.Technician,
+      String(order),
+      entry.category,
+      entry.itemName,
+      resultLabel,
+      entry.result,
+      meas,
+      entry.note?.trim() ?? '',
+    ];
+  });
 }
 
 export function formatCheckItemsForSheet(entries: PMCheckItemEntry[]): string {
@@ -62,31 +142,10 @@ export function formatCheckItemsForSheet(entries: PMCheckItemEntry[]): string {
         ? `[แก้ไข: ${choice}]`
         : '[N/A]';
 
-    const m = entry.measurements ?? {};
-    const spec =
-      MCE_SPEC_BY_ID.get(entry.templateId) ?? MCE_SPEC_BY_ORDER.get(order);
-
-    const measParts: string[] = [];
-    if (spec) {
-      spec.fields.forEach((f) => {
-        const val = m[f.key]?.trim();
-        if (val) {
-          measParts.push(`${f.label}: ${val}${f.unit ? ` ${f.unit}` : ''}`);
-        }
-      });
-    } else {
-      Object.entries(m).forEach(([k, v]) => {
-        if (v?.trim()) measParts.push(`${k}: ${v.trim()}`);
-      });
-    }
-
+    const meas = formatMeasurementsOnly(entry, index);
     const segments = [`${order}. ${entry.itemName} — ${statusBadge}`];
-    if (measParts.length > 0) {
-      segments.push(measParts.join(' · '));
-    }
-    if (entry.note?.trim()) {
-      segments.push(`หมายเหตุ: ${entry.note.trim()}`);
-    }
+    if (meas) segments.push(meas);
+    if (entry.note?.trim()) segments.push(`หมายเหตุ: ${entry.note.trim()}`);
 
     lines.push(segments.join(' | '));
   });
@@ -148,6 +207,26 @@ export function parseCheckItemsField(raw: string | undefined | null): PMCheckIte
     }
 
     const spec = MCE_SPEC_BY_ORDER.get(order);
+    const measurements: Record<string, string> = {};
+
+    if (measurementSummary && spec) {
+      const segments = measurementSummary.split(' · ');
+      segments.forEach((seg) => {
+        const cleanSeg = seg.trim();
+        for (const field of spec.fields) {
+          const prefix = `${field.label}: `;
+          if (cleanSeg.startsWith(prefix)) {
+            let val = cleanSeg.slice(prefix.length).trim();
+            if (field.unit && val.endsWith(` ${field.unit}`)) {
+              val = val.slice(0, -(field.unit.length + 1)).trim();
+            }
+            measurements[field.key] = val;
+            break;
+          }
+        }
+      });
+    }
+
     entries.push({
       templateId: spec?.templateId ?? `MCE-${String(order).padStart(2, '0')}`,
       order,
@@ -155,7 +234,7 @@ export function parseCheckItemsField(raw: string | undefined | null): PMCheckIte
       itemName,
       result,
       selectedChoice,
-      measurements: {},
+      measurements,
       measurementSummary,
       note,
     });

@@ -1,17 +1,27 @@
-import { buildMCEChecklistSeedRows } from '../data/mceChecklistSchema';
+import {
+  buildMCEChecklistSeedRows,
+  MCE_CHECKLIST_SPECS,
+} from '../data/mceChecklistSchema';
 import {
   ChecklistTemplateItem,
   Customer,
   Machine,
   MachineStatus,
   OverallPMResult,
+  PMCheckItemEntry,
   PMLog,
   SheetTabNames,
   SpreadsheetMeta,
   TechUser,
 } from '../types/pm';
 import { addDaysISO, getTodayISO } from '../utils/date';
-import { formatCheckItemsForSheet, parseCheckItemsField } from '../utils/checkItemsFormat';
+import { normalizeTeamCode } from '../utils/access';
+import {
+  buildLogItemRows,
+  buildWideItemCells,
+  formatCheckItemsForSheet,
+  parseCheckItemsField,
+} from '../utils/checkItemsFormat';
 import { clearAccessToken, getAccessToken } from './auth';
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -20,6 +30,7 @@ export const DEFAULT_TAB_NAMES: SheetTabNames = {
   customers: 'Customers',
   machines: 'Machines',
   logs: 'PM_Logs',
+  logItems: 'PM_Log_Items',
   checklists: 'Checklist_Templates',
   users: 'Users',
 };
@@ -43,7 +54,7 @@ export const MACHINE_HEADERS = [
   'PressureBar',
   'AssignedTech',
 ];
-export const PM_LOG_HEADERS = [
+export const PM_LOG_BASE_HEADERS = [
   'LogID',
   'Timestamp',
   'PMDate',
@@ -63,6 +74,28 @@ export const PM_LOG_HEADERS = [
   'TotalHrs',
   'LoadHrs',
 ];
+export const PM_LOG_WIDE_ITEM_HEADERS = MCE_CHECKLIST_SPECS.map(
+  (s) => `${s.order}. ${s.itemName}`
+);
+export const PM_LOG_HEADERS = [...PM_LOG_BASE_HEADERS, ...PM_LOG_WIDE_ITEM_HEADERS];
+
+export const PM_LOG_ITEM_HEADERS = [
+  'LogID',
+  'PMDate',
+  'CusID',
+  'CusName',
+  'MachineID',
+  'Model',
+  'Technician',
+  'ItemOrder',
+  'Category',
+  'ItemName',
+  'Result',
+  'StatusGroup',
+  'Measurements',
+  'Note',
+];
+
 export const CHECKLIST_HEADERS = [
   'TemplateID',
   'MachineType',
@@ -72,7 +105,7 @@ export const CHECKLIST_HEADERS = [
   'Method',
   'Criteria',
 ];
-export const USERS_HEADERS = ['UserID', 'users', 'Role', 'Tel', 'Email'];
+export const USERS_HEADERS = ['UserID', 'users', 'Role', 'Tel', 'Email', 'Team'];
 
 // Customer rows from user's attached CSV
 export const INITIAL_CUSTOMERS_SEED: string[][] = [
@@ -88,9 +121,9 @@ export const INITIAL_CUSTOMERS_SEED: string[][] = [
 ];
 
 export const INITIAL_USERS_SEED: string[][] = [
-  ['TECH-01', 'Admin MCE', 'Admin', '', 'adminit@mastercom.co.th'],
-  ['TECH-02', 'ช่างสมชาย (MCE Service)', 'Technician', '', ''],
-  ['TECH-03', 'ช่างวิชัย (MCE Service)', 'Technician', '', ''],
+  ['TECH-01', 'Admin MCE', 'Admin', '', 'adminit@mastercom.co.th', 'MCE'],
+  ['TECH-02', 'ช่างสมชาย (MCE Service)', 'Technician', '', '', 'A'],
+  ['TECH-03', 'ช่างวิชัย (MCE Service)', 'Technician', '', '', 'B'],
 ];
 
 export const INITIAL_CHECKLIST_SEED: string[][] = buildMCEChecklistSeedRows();
@@ -114,7 +147,7 @@ export function buildInitialMachinesSeed(): string[][] {
       '15',
       '400',
       '8.0',
-      'ช่างสมชาย (MCE Service)',
+      'ทีม A',
     ],
     [
       'MC-002',
@@ -132,7 +165,7 @@ export function buildInitialMachinesSeed(): string[][] {
       '22',
       '400',
       '8.0',
-      'ช่างสมชาย (MCE Service)',
+      'ทีม A',
     ],
     [
       'MC-003',
@@ -245,6 +278,10 @@ function detectTabsFromTitles(sheetTitles: string[]): SheetTabNames {
     customers: findMatch(['Customers', 'Customer', 'ลูกค้า'], DEFAULT_TAB_NAMES.customers),
     machines: findMatch(['Machines', 'Machine', 'เครื่องจักร'], DEFAULT_TAB_NAMES.machines),
     logs: findMatch(['PM_Logs', 'PM Logs', 'Logs', 'ประวัติPM'], DEFAULT_TAB_NAMES.logs),
+    logItems: findMatch(
+      ['PM_Log_Items', 'PM Log Items', 'Log_Items', 'รายละเอียดตรวจPM'],
+      DEFAULT_TAB_NAMES.logItems
+    ),
     checklists: findMatch(
       ['Checklist_Templates', 'Checklist', 'Checklists', 'หัวข้อตรวจเช็ก'],
       DEFAULT_TAB_NAMES.checklists
@@ -259,13 +296,18 @@ function detectTabsFromTitles(sheetTitles: string[]): SheetTabNames {
 export async function fetchSpreadsheetMeta(spreadsheetId: string): Promise<SpreadsheetMeta> {
   const cleanId = extractSpreadsheetId(spreadsheetId);
   const data = await authorizedFetch(
-    `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}?fields=spreadsheetId,properties.title,spreadsheetUrl,sheets.properties(sheetId,title)`
+    `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}?fields=spreadsheetId,properties.title,spreadsheetUrl,sheets.properties(sheetId,title,gridProperties.columnCount)`
   );
 
-  const sheets: Array<{ sheetId: number; title: string }> = (data.sheets ?? []).map(
-    (s: { properties: { sheetId: number; title: string } }) => ({
+  const sheets: Array<{ sheetId: number; title: string; columnCount?: number }> = (
+    data.sheets ?? []
+  ).map(
+    (s: {
+      properties: { sheetId: number; title: string; gridProperties?: { columnCount?: number } };
+    }) => ({
       sheetId: s.properties.sheetId,
       title: s.properties.title,
+      columnCount: s.properties.gridProperties?.columnCount,
     })
   );
 
@@ -294,7 +336,18 @@ export async function createPMDatabaseSpreadsheet(
     sheets: [
       { properties: { title: DEFAULT_TAB_NAMES.customers, gridProperties: { frozenRowCount: 1 } } },
       { properties: { title: DEFAULT_TAB_NAMES.machines, gridProperties: { frozenRowCount: 1 } } },
-      { properties: { title: DEFAULT_TAB_NAMES.logs, gridProperties: { frozenRowCount: 1 } } },
+      {
+        properties: {
+          title: DEFAULT_TAB_NAMES.logs,
+          gridProperties: { frozenRowCount: 1, columnCount: 55 },
+        },
+      },
+      {
+        properties: {
+          title: DEFAULT_TAB_NAMES.logItems,
+          gridProperties: { frozenRowCount: 1, columnCount: 16 },
+        },
+      },
       { properties: { title: DEFAULT_TAB_NAMES.checklists, gridProperties: { frozenRowCount: 1 } } },
       { properties: { title: DEFAULT_TAB_NAMES.users, gridProperties: { frozenRowCount: 1 } } },
     ],
@@ -306,10 +359,15 @@ export async function createPMDatabaseSpreadsheet(
   });
 
   const spreadsheetId: string = created.spreadsheetId;
-  const sheets: Array<{ sheetId: number; title: string }> = (created.sheets ?? []).map(
-    (s: { properties: { sheetId: number; title: string } }) => ({
+  const sheets: Array<{ sheetId: number; title: string; columnCount?: number }> = (
+    created.sheets ?? []
+  ).map(
+    (s: {
+      properties: { sheetId: number; title: string; gridProperties?: { columnCount?: number } };
+    }) => ({
       sheetId: s.properties.sheetId,
       title: s.properties.title,
+      columnCount: s.properties.gridProperties?.columnCount,
     })
   );
 
@@ -333,6 +391,10 @@ export async function createPMDatabaseSpreadsheet(
         {
           range: `${escapeSheetName(DEFAULT_TAB_NAMES.logs)}!A1`,
           values: [PM_LOG_HEADERS],
+        },
+        {
+          range: `${escapeSheetName(DEFAULT_TAB_NAMES.logItems)}!A1`,
+          values: [PM_LOG_ITEM_HEADERS],
         },
         {
           range: `${escapeSheetName(DEFAULT_TAB_NAMES.checklists)}!A1`,
@@ -383,7 +445,7 @@ export async function createPMDatabaseSpreadsheet(
 
 export async function initializeMissingPMTabs(meta: SpreadsheetMeta): Promise<SpreadsheetMeta> {
   const existingTitles = new Set(meta.sheets.map((s) => s.title));
-  const missingTabs: Array<{ title: string; rows: string[][] }> = [];
+  const missingTabs: Array<{ title: string; rows: string[][]; columnCount?: number }> = [];
 
   if (!existingTitles.has(meta.tabs.customers)) {
     missingTabs.push({
@@ -401,6 +463,14 @@ export async function initializeMissingPMTabs(meta: SpreadsheetMeta): Promise<Sp
     missingTabs.push({
       title: meta.tabs.logs,
       rows: [PM_LOG_HEADERS],
+      columnCount: 55,
+    });
+  }
+  if (!existingTitles.has(meta.tabs.logItems)) {
+    missingTabs.push({
+      title: meta.tabs.logItems,
+      rows: [PM_LOG_ITEM_HEADERS],
+      columnCount: 16,
     });
   }
   if (!existingTitles.has(meta.tabs.checklists)) {
@@ -427,7 +497,10 @@ export async function initializeMissingPMTabs(meta: SpreadsheetMeta): Promise<Sp
         addSheet: {
           properties: {
             title: t.title,
-            gridProperties: { frozenRowCount: 1 },
+            gridProperties: {
+              frozenRowCount: 1,
+              ...(t.columnCount ? { columnCount: t.columnCount } : {}),
+            },
           },
         },
       })),
@@ -513,6 +586,11 @@ export interface LoadedPMDatabase {
   logs: PMLog[];
   checklists: ChecklistTemplateItem[];
   users: TechUser[];
+  dualStorageStatus: {
+    hasWideLogColumns: boolean;
+    hasLogItemsTab: boolean;
+    logsNeedingMigrationCount: number;
+  };
 }
 
 function parseUsersFromSheetRows(rows: string[][]): TechUser[] {
@@ -526,11 +604,15 @@ function parseUsersFromSheetRows(rows: string[][]): TechUser[] {
   const idxRole = header.findIndex((h) => ['role', 'position', 'ตำแหน่ง'].includes(h));
   const idxTel = header.findIndex((h) => ['tel', 'phone', 'mobile', 'เบอร์โทร'].includes(h));
   const idxEmail = header.findIndex((h) => ['email', 'e-mail', 'mail', 'อีเมล'].includes(h));
+  const idxTeam = header.findIndex((h) =>
+    ['team', 'ทีม', 'group', 'สังกัด', 'หน่วย'].includes(h)
+  );
 
   // If header has explicit 'users' (or alias) use that column; otherwise if col 0 is ID-like and col 1 exists, use col 1, else col 0
   const nameCol = idxUsers >= 0 ? idxUsers : header.length > 1 ? 1 : 0;
   const idCol = idxUserId >= 0 ? idxUserId : nameCol === 1 ? 0 : -1;
   const emailCol = idxEmail >= 0 ? idxEmail : 4;
+  const teamCol = idxTeam >= 0 ? idxTeam : 5;
 
   return rows
     .slice(1)
@@ -541,6 +623,7 @@ function parseUsersFromSheetRows(rows: string[][]): TechUser[] {
       Role: idxRole >= 0 ? (row[idxRole] ?? '').trim() : '',
       Tel: idxTel >= 0 ? (row[idxTel] ?? '').trim() : '',
       Email: (row[emailCol] ?? '').trim(),
+      Team: normalizeTeamCode(row[teamCol]) || (row[teamCol] ?? '').trim(),
     }))
     .filter((u) => u.users.length > 0);
 }
@@ -552,12 +635,24 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
   (Object.keys(meta.tabs) as Array<keyof SheetTabNames>).forEach((key) => {
     const tabTitle = meta.tabs[key];
     if (existingSet.has(tabTitle)) {
-      rangesToFetch.push({ key, range: `${escapeSheetName(tabTitle)}!A1:Z2000` });
+      const endCol = key === 'logs' ? 'BZ' : 'Z';
+      rangesToFetch.push({ key, range: `${escapeSheetName(tabTitle)}!A1:${endCol}2000` });
     }
   });
 
   if (rangesToFetch.length === 0) {
-    return { customers: [], machines: [], logs: [], checklists: [], users: [] };
+    return {
+      customers: [],
+      machines: [],
+      logs: [],
+      checklists: [],
+      users: [],
+      dualStorageStatus: {
+        hasWideLogColumns: false,
+        hasLogItemsTab: false,
+        logsNeedingMigrationCount: 0,
+      },
+    };
   }
 
   const params = new URLSearchParams();
@@ -687,6 +782,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
               Role: '',
               Tel: '',
               Email: '',
+              Team: '',
             });
           }
         });
@@ -694,7 +790,39 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
     }
   }
 
-  return { customers, machines, logs, checklists, users };
+  const logHeaderRow = (resultByKey.logs ?? [])[0] ?? [];
+  const hasWideLogColumns = logHeaderRow.length >= PM_LOG_HEADERS.length;
+  const hasLogItemsTab = existingSet.has(meta.tabs.logItems);
+  const existingItemLogIds = new Set(
+    (resultByKey.logItems ?? []).slice(1).map((r) => (r[0] ?? '').trim()).filter(Boolean)
+  );
+
+  const logRawRows = (resultByKey.logs ?? []).slice(1);
+  let logsNeedingMigrationCount = 0;
+  logRawRows.forEach((row) => {
+    const logId = (row[0] ?? '').trim();
+    const machineId = (row[3] ?? '').trim();
+    if (!logId && !machineId) return;
+    const isJsonCell = (row[8] ?? '').trim().startsWith('[');
+    const missingWide = row.length < PM_LOG_HEADERS.length;
+    const missingInItemsTab = Boolean(logId) && !existingItemLogIds.has(logId);
+    if (isJsonCell || missingWide || missingInItemsTab) {
+      logsNeedingMigrationCount += 1;
+    }
+  });
+
+  return {
+    customers,
+    machines,
+    logs,
+    checklists,
+    users,
+    dualStorageStatus: {
+      hasWideLogColumns,
+      hasLogItemsTab,
+      logsNeedingMigrationCount,
+    },
+  };
 }
 
 export async function appendRows(
@@ -760,9 +888,42 @@ export async function saveTechUser(
   user: Omit<TechUser, 'rowNumber'>,
   existingRowNumber?: number
 ): Promise<void> {
-  const row = [user.UserID, user.users, user.Role, user.Tel, user.Email];
+  // Ensure Team header exists in F1 on existing spreadsheets that only had A..E
+  try {
+    const headerRes = await authorizedFetch(
+      `${SHEETS_API_BASE}/${meta.spreadsheetId}/values/${encodeURIComponent(
+        `${escapeSheetName(meta.tabs.users)}!A1:F1`
+      )}`
+    );
+    const headerRow: string[] = ((headerRes.values as string[][] | undefined) ?? [[]])[0] ?? [];
+    const hasTeamHeader = headerRow.some((h) =>
+      ['team', 'ทีม', 'group', 'สังกัด', 'หน่วย'].includes(h.trim().toLowerCase())
+    );
+    if (!hasTeamHeader && !(headerRow[5] ?? '').trim()) {
+      await authorizedFetch(
+        `${SHEETS_API_BASE}/${meta.spreadsheetId}/values/${encodeURIComponent(
+          `${escapeSheetName(meta.tabs.users)}!F1`
+        )}?valueInputOption=RAW`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ values: [['Team']] }),
+        }
+      );
+    }
+  } catch {
+    // Non-blocking if header check fails; row write below still proceeds
+  }
+
+  const row = [
+    user.UserID,
+    user.users,
+    user.Role,
+    user.Tel,
+    user.Email,
+    normalizeTeamCode(user.Team) || user.Team,
+  ];
   if (existingRowNumber) {
-    await updateRow(meta.spreadsheetId, meta.tabs.users, existingRowNumber, 'E', row);
+    await updateRow(meta.spreadsheetId, meta.tabs.users, existingRowNumber, 'F', row);
   } else {
     await appendRows(meta.spreadsheetId, meta.tabs.users, [row]);
   }
@@ -818,11 +979,92 @@ export async function saveMachine(
   }
 }
 
+export async function ensureDualPMStorageStructure(
+  meta: SpreadsheetMeta
+): Promise<SpreadsheetMeta> {
+  const logsSheet = meta.sheets.find((s) => s.title === meta.tabs.logs);
+  const logItemsSheet = meta.sheets.find((s) => s.title === meta.tabs.logItems);
+
+  const batchRequests: Array<Record<string, unknown>> = [];
+
+  if (logsSheet && (logsSheet.columnCount ?? 26) < PM_LOG_HEADERS.length + 2) {
+    batchRequests.push({
+      updateSheetProperties: {
+        properties: {
+          sheetId: logsSheet.sheetId,
+          gridProperties: {
+            columnCount: Math.max(logsSheet.columnCount ?? 26, PM_LOG_HEADERS.length + 5),
+          },
+        },
+        fields: 'gridProperties.columnCount',
+      },
+    });
+  }
+
+  if (!logItemsSheet) {
+    batchRequests.push({
+      addSheet: {
+        properties: {
+          title: meta.tabs.logItems,
+          gridProperties: {
+            frozenRowCount: 1,
+            columnCount: 16,
+          },
+        },
+      },
+    });
+  }
+
+  if (batchRequests.length > 0) {
+    await authorizedFetch(`${SHEETS_API_BASE}/${meta.spreadsheetId}:batchUpdate`, {
+      method: 'POST',
+      body: JSON.stringify({ requests: batchRequests }),
+    });
+  }
+
+  const headerUpdates: Array<{ range: string; values: string[][] }> = [
+    {
+      range: `${escapeSheetName(meta.tabs.logs)}!I1`,
+      values: [['CheckItems']],
+    },
+    {
+      range: `${escapeSheetName(meta.tabs.logs)}!S1:AX1`,
+      values: [PM_LOG_WIDE_ITEM_HEADERS],
+    },
+  ];
+
+  if (!logItemsSheet) {
+    headerUpdates.push({
+      range: `${escapeSheetName(meta.tabs.logItems)}!A1:N1`,
+      values: [PM_LOG_ITEM_HEADERS],
+    });
+  }
+
+  await authorizedFetch(`${SHEETS_API_BASE}/${meta.spreadsheetId}/values:batchUpdate`, {
+    method: 'POST',
+    body: JSON.stringify({
+      valueInputOption: 'RAW',
+      data: headerUpdates,
+    }),
+  });
+
+  if (batchRequests.length > 0) {
+    return fetchSpreadsheetMeta(meta.spreadsheetId);
+  }
+  return meta;
+}
+
 export async function submitPMLogAndSyncMachine(
   meta: SpreadsheetMeta,
   log: Omit<PMLog, 'rowNumber'>,
-  machine: Machine
-): Promise<void> {
+  machine: Machine,
+  customer?: Customer,
+  entries?: PMCheckItemEntry[]
+): Promise<SpreadsheetMeta> {
+  const activeMeta = await ensureDualPMStorageStructure(meta);
+  const resolvedEntries = entries ?? parseCheckItemsField(log.CheckItemsJSON);
+  const wideItemCells = buildWideItemCells(resolvedEntries);
+
   const logRow = [
     log.LogID,
     log.Timestamp,
@@ -842,9 +1084,15 @@ export async function submitPMLogAndSyncMachine(
     log.Term ?? '',
     log.TotalHrs ?? '',
     log.LoadHrs ?? '',
+    ...wideItemCells,
   ];
 
-  await appendRows(meta.spreadsheetId, meta.tabs.logs, [logRow]);
+  await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logs, [logRow]);
+
+  const itemRows = buildLogItemRows(log, machine, customer, resolvedEntries);
+  if (itemRows.length > 0) {
+    await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logItems, itemRows);
+  }
 
   const nextStatus: MachineStatus =
     log.OverallResult === 'STOP_USE'
@@ -854,7 +1102,7 @@ export async function submitPMLogAndSyncMachine(
       : 'Normal';
 
   await saveMachine(
-    meta,
+    activeMeta,
     {
       MachineID: machine.MachineID,
       CusID: machine.CusID,
@@ -875,37 +1123,210 @@ export async function submitPMLogAndSyncMachine(
     },
     machine.rowNumber
   );
+
+  return activeMeta;
 }
 
-export async function convertLegacyPMLogsToReadable(
+export async function updatePMLogAndSyncMachine(
   meta: SpreadsheetMeta,
-  logs: PMLog[]
-): Promise<number> {
-  const legacyLogs = logs.filter((l) => l.CheckItemsJSON.trim().startsWith('['));
-  const data: Array<{ range: string; values: string[][] }> = [
-    {
-      range: `${escapeSheetName(meta.tabs.logs)}!I1`,
-      values: [['CheckItems']],
-    },
+  existingRowNumber: number,
+  log: Omit<PMLog, 'rowNumber'>,
+  machine: Machine,
+  customer?: Customer,
+  entries?: PMCheckItemEntry[],
+  shouldSyncMachine = true
+): Promise<SpreadsheetMeta> {
+  const activeMeta = await ensureDualPMStorageStructure(meta);
+  const resolvedEntries = entries ?? parseCheckItemsField(log.CheckItemsJSON);
+  const wideItemCells = buildWideItemCells(resolvedEntries);
+
+  const logRow = [
+    log.LogID,
+    log.Timestamp,
+    log.PMDate,
+    log.MachineID,
+    log.CusID,
+    log.Technician,
+    log.PMType,
+    log.OverallResult,
+    log.CheckItemsJSON,
+    log.MeterReading,
+    log.Findings,
+    log.ActionTaken,
+    log.NextPMDate,
+    log.SignatureName,
+    log.ATTN ?? '',
+    log.Term ?? '',
+    log.TotalHrs ?? '',
+    log.LoadHrs ?? '',
+    ...wideItemCells,
   ];
 
-  legacyLogs.forEach((log) => {
-    const parsed = parseCheckItemsField(log.CheckItemsJSON);
-    if (parsed.length > 0 && log.rowNumber >= 2) {
-      data.push({
-        range: `${escapeSheetName(meta.tabs.logs)}!I${log.rowNumber}`,
-        values: [[formatCheckItemsForSheet(parsed)]],
-      });
+  await updateRow(
+    activeMeta.spreadsheetId,
+    activeMeta.tabs.logs,
+    existingRowNumber,
+    'AX',
+    logRow
+  );
+
+  // Sync PM_Log_Items rows matching this LogID
+  const itemRows = buildLogItemRows(log, machine, customer, resolvedEntries);
+  const itemIdsRes = await authorizedFetch(
+    `${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values/${encodeURIComponent(
+      `${escapeSheetName(activeMeta.tabs.logItems)}!A1:A5000`
+    )}`
+  );
+  const idRows: string[][] = itemIdsRes.values ?? [];
+  const matchingRowNumbers: number[] = [];
+  idRows.forEach((r, idx) => {
+    if (idx >= 1 && (r[0] ?? '').trim() === log.LogID) {
+      matchingRowNumbers.push(idx + 1);
     }
   });
 
-  await authorizedFetch(`${SHEETS_API_BASE}/${meta.spreadsheetId}/values:batchUpdate`, {
-    method: 'POST',
-    body: JSON.stringify({
-      valueInputOption: 'RAW',
-      data,
-    }),
-  });
+  if (matchingRowNumbers.length > 0 && matchingRowNumbers.length === itemRows.length) {
+    await authorizedFetch(`${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values:batchUpdate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        valueInputOption: 'USER_ENTERED',
+        data: matchingRowNumbers.map((rowNum, idx) => ({
+          range: `${escapeSheetName(activeMeta.tabs.logItems)}!A${rowNum}:N${rowNum}`,
+          values: [itemRows[idx]],
+        })),
+      }),
+    });
+  } else {
+    const logItemsSheetObj = activeMeta.sheets.find((s) => s.title === activeMeta.tabs.logItems);
+    if (logItemsSheetObj && matchingRowNumbers.length > 0) {
+      const descending = [...matchingRowNumbers].sort((a, b) => b - a);
+      await authorizedFetch(`${SHEETS_API_BASE}/${activeMeta.spreadsheetId}:batchUpdate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: descending.map((rowNum) => ({
+            deleteDimension: {
+              range: {
+                sheetId: logItemsSheetObj.sheetId,
+                dimension: 'ROWS',
+                startIndex: rowNum - 1,
+                endIndex: rowNum,
+              },
+            },
+          })),
+        }),
+      });
+    }
+    if (itemRows.length > 0) {
+      await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logItems, itemRows);
+    }
+  }
 
-  return legacyLogs.length;
+  if (shouldSyncMachine) {
+    const nextStatus: MachineStatus =
+      log.OverallResult === 'STOP_USE'
+        ? 'Breakdown'
+        : log.OverallResult === 'FIX_REQUIRED'
+        ? 'Attention'
+        : 'Normal';
+
+    await saveMachine(
+      activeMeta,
+      {
+        MachineID: machine.MachineID,
+        CusID: machine.CusID,
+        MachineName: machine.MachineName,
+        Model: machine.Model,
+        SerialNo: machine.SerialNo,
+        Location: machine.Location,
+        PMCycleDays: machine.PMCycleDays,
+        LastPMDate: log.PMDate,
+        NextPMDate: log.NextPMDate,
+        Status: nextStatus,
+        Brand: machine.Brand,
+        PartNo: machine.PartNo,
+        PowerKW: machine.PowerKW,
+        VoltageV: machine.VoltageV,
+        PressureBar: machine.PressureBar,
+        AssignedTech: machine.AssignedTech,
+      },
+      machine.rowNumber
+    );
+  }
+
+  return activeMeta;
+}
+
+export async function upgradePMLogsToDualFormat(
+  meta: SpreadsheetMeta,
+  logs: PMLog[],
+  machines: Machine[],
+  customers: Customer[]
+): Promise<{ updatedMeta: SpreadsheetMeta; migratedCount: number }> {
+  const activeMeta = await ensureDualPMStorageStructure(meta);
+
+  const itemIdsRes = await authorizedFetch(
+    `${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values/${encodeURIComponent(
+      `${escapeSheetName(activeMeta.tabs.logItems)}!A1:A5000`
+    )}`
+  );
+  const existingItemLogIds = new Set(
+    ((itemIdsRes.values as string[][] | undefined) ?? [])
+      .slice(1)
+      .map((r) => (r[0] ?? '').trim())
+      .filter(Boolean)
+  );
+
+  const machineMap = new Map(machines.map((m) => [m.MachineID, m]));
+  const customerMap = new Map(customers.map((c) => [c.CusID, c]));
+
+  const sortedLogs = [...logs].sort((a, b) => a.rowNumber - b.rowNumber);
+  const logCellUpdates: Array<{ range: string; values: string[][] }> = [];
+  const itemRowsToAppend: string[][] = [];
+  let migratedCount = 0;
+
+  for (const log of sortedLogs) {
+    const entries = parseCheckItemsField(log.CheckItemsJSON);
+    if (entries.length === 0 || log.rowNumber < 2) continue;
+
+    migratedCount += 1;
+
+    if (log.CheckItemsJSON.trim().startsWith('[')) {
+      logCellUpdates.push({
+        range: `${escapeSheetName(activeMeta.tabs.logs)}!I${log.rowNumber}`,
+        values: [[formatCheckItemsForSheet(entries)]],
+      });
+    }
+
+    logCellUpdates.push({
+      range: `${escapeSheetName(activeMeta.tabs.logs)}!S${log.rowNumber}:AX${log.rowNumber}`,
+      values: [buildWideItemCells(entries)],
+    });
+
+    if (log.LogID && !existingItemLogIds.has(log.LogID)) {
+      existingItemLogIds.add(log.LogID);
+      const rows = buildLogItemRows(
+        log,
+        machineMap.get(log.MachineID),
+        customerMap.get(log.CusID),
+        entries
+      );
+      itemRowsToAppend.push(...rows);
+    }
+  }
+
+  if (logCellUpdates.length > 0) {
+    await authorizedFetch(`${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values:batchUpdate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        valueInputOption: 'RAW',
+        data: logCellUpdates,
+      }),
+    });
+  }
+
+  if (itemRowsToAppend.length > 0) {
+    await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logItems, itemRowsToAppend);
+  }
+
+  return { updatedMeta: activeMeta, migratedCount };
 }

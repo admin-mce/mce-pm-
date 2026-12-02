@@ -34,7 +34,7 @@ import {
   saveCustomer,
   saveTechUser,
 } from '../services/sheetsApi';
-import { isAdminRole } from '../utils/access';
+import { isAdminRole, normalizeTeamCode, PM_TEAMS } from '../utils/access';
 import { parseCustomersFromCSV } from '../utils/csv';
 
 interface CustomersAndSettingsViewProps {
@@ -90,6 +90,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
   const [editingUser, setEditingUser] = useState<TechUser | null>(null);
   const [uName, setUName] = useState('');
   const [uRole, setURole] = useState('Technician');
+  const [uTeam, setUTeam] = useState('');
   const [uTel, setUTel] = useState('');
   const [uEmail, setUEmail] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -283,13 +284,13 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
 
   const handleCreateUsersTab = () => {
     onRequestConfirmation({
-      title: 'สร้างแท็บ Users (คอลัมน์ users, Role, Email) ใน Google Sheet',
+      title: 'สร้างแท็บ Users (คอลัมน์ users, Role, Email, Team) ใน Google Sheet',
       description:
-        'ระบบจะเพิ่มแท็บ Users พร้อมคอลัมน์ UserID, users, Role, Tel, Email และรายชื่อทีมงานตั้งต้นลงในสเปรดชีตของคุณ',
+        'ระบบจะเพิ่มแท็บ Users พร้อมคอลัมน์ UserID, users, Role, Tel, Email, Team และรายชื่อทีมงานตั้งต้นลงในสเปรดชีตของคุณ',
       sheetTabSummary: `ไฟล์: ${meta.title} · แท็บใหม่: ${meta.tabs.users}`,
       details: [
-        { label: 'คอลัมน์', value: 'UserID, users, Role, Tel, Email' },
-        { label: 'ข้อมูลตั้งต้น', value: 'Admin และรายชื่อช่างตัวอย่าง' },
+        { label: 'คอลัมน์', value: 'UserID, users, Role, Tel, Email, Team' },
+        { label: 'ข้อมูลตั้งต้น', value: 'Admin และรายชื่อช่างตัวอย่างพร้อมทีม' },
       ],
       confirmLabel: 'สร้างแท็บ Users',
       onConfirm: async () => {
@@ -303,6 +304,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
     setEditingUser(u);
     setUName(u.users);
     setURole(u.Role || 'Technician');
+    setUTeam(normalizeTeamCode(u.Team));
     setUTel(u.Tel);
     setUEmail(u.Email);
   };
@@ -311,6 +313,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
     setEditingUser(null);
     setUName('');
     setURole('Technician');
+    setUTeam('');
     setUTel('');
     setUEmail('');
   };
@@ -319,6 +322,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
     setEditingUser(null);
     setUName(access.displayName || 'Admin MCE');
     setURole('Admin');
+    setUTeam('MCE');
     setUEmail(access.loginEmail);
     setUTel('');
   };
@@ -332,17 +336,19 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
       : `TECH-${String(users.length + 1).padStart(2, '0')}`;
     const cleanEmail = uEmail.trim().toLowerCase();
     const cleanRole = uRole.trim() || 'Technician';
+    const cleanTeam = normalizeTeamCode(uTeam);
 
     onRequestConfirmation({
       title: isEdit ? 'แก้ไขข้อมูลผู้ใช้งาน / ช่างเทคนิค' : 'เพิ่มรายชื่อช่าง / ผู้ใช้งานใหม่',
       description: isEdit
-        ? `อัปเดตข้อมูล "${uName.trim()}" และสิทธิ์ (${cleanRole}) ในแท็บ ${meta.tabs.users}`
-        : `เพิ่ม "${uName.trim()}" (${cleanRole}) ลงในแท็บ ${meta.tabs.users}`,
+        ? `อัปเดตข้อมูล "${uName.trim()}" (${cleanRole}${cleanTeam ? ` · ทีม ${cleanTeam}` : ''}) ในแท็บ ${meta.tabs.users}`
+        : `เพิ่ม "${uName.trim()}" (${cleanRole}${cleanTeam ? ` · ทีม ${cleanTeam}` : ''}) ลงในแท็บ ${meta.tabs.users}`,
       sheetTabSummary: `แท็บ: ${meta.tabs.users}${isEdit ? ` · แถวที่ ${editingUser?.rowNumber}` : ''}`,
       details: [
         { label: 'รหัส (UserID)', value: targetId },
         { label: 'ชื่อแสดงในระบบ (users)', value: uName.trim() },
         { label: 'ตำแหน่ง / สิทธิ์ (Role)', value: cleanRole },
+        { label: 'ทีม (Team)', value: cleanTeam ? `ทีม ${cleanTeam}` : '— (ไม่ระบุทีม)' },
         { label: 'อีเมล Google Login (Email)', value: cleanEmail || '— (ยังไม่ผูกอีเมล)' },
         { label: 'เบอร์โทร (Tel)', value: uTel.trim() || '—' },
       ],
@@ -360,6 +366,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
             Role: cleanRole,
             Tel: uTel.trim(),
             Email: cleanEmail,
+            Team: cleanTeam,
           },
           editingUser?.rowNumber
         );
@@ -547,13 +554,14 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
           <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1 text-xs text-slate-600">
               <div className="font-semibold text-slate-900 text-sm">
-                การผูกอีเมล Google Login กับสิทธิ์การใช้งาน (Admin / ช่างเทคนิค)
+                การแบ่งทีมช่าง (A, B, C, D, PC, MCE) และสิทธิ์การใช้งาน
               </div>
               <p>
-                ตำแหน่ง <strong className="text-blue-700">Admin</strong> (หรือ Supervisor / Manager)
-                จะเห็นเครื่องจักรและคิว PM ทั้งบริษัท · ส่วนตำแหน่ง{' '}
+                ตำแหน่ง <strong className="text-blue-700">Admin</strong> จะเห็นคิวงาน PM
+                และประวัติทุกทีม · ส่วนตำแหน่ง{' '}
                 <strong className="text-slate-900">Technician</strong>{' '}
-                หน้าแรกจะแสดงเฉพาะคิวเครื่องจักรที่ได้รับมอบหมายและประวัติของตนเอง
+                จะเห็นคิวเครื่องจักรและประวัติของ<strong>ทีมตัวเองและงานของตนเอง</strong>{' '}
+                เพื่อให้คนในทีมเดียวกันตรวจเช็กแทนกันได้ครับ
               </p>
             </div>
             {access.isAdmin && !access.matchedUser && access.loginEmail && (
@@ -607,6 +615,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
               ) : (
                 users.map((u, idx) => {
                   const userIsAdmin = isAdminRole(u.Role);
+                  const teamCode = normalizeTeamCode(u.Team);
                   const isMe =
                     access.loginEmail &&
                     u.Email &&
@@ -623,6 +632,14 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                           </span>
                           <span className="text-slate-300">·</span>
                           <span className="text-sm font-semibold text-slate-900">{u.users}</span>
+                          {teamCode && (
+                            <>
+                              <span className="text-slate-300">·</span>
+                              <span className="text-xs font-semibold text-amber-800">
+                                ทีม {teamCode}
+                              </span>
+                            </>
+                          )}
                           <span className="text-slate-300">·</span>
                           <span
                             className={`inline-flex items-center gap-1 text-xs font-semibold ${
@@ -747,7 +764,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                             : 'bg-white border-slate-300 text-slate-600'
                         }`}
                       >
-                        Admin (เห็นทั้งหมด)
+                        Admin (เห็นทุกทีม)
                       </button>
                       <button
                         type="button"
@@ -758,7 +775,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                             : 'bg-white border-slate-300 text-slate-600'
                         }`}
                       >
-                        Technician (เฉพาะงานตัวเอง)
+                        Technician (เฉพาะทีมตัวเอง)
                       </button>
                     </div>
                   </div>
@@ -770,6 +787,45 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                     placeholder="Admin หรือ Technician"
                     className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    ทีมผู้ตรวจเช็ก (Team)
+                  </label>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                    {PM_TEAMS.map((teamCode) => {
+                      const active = normalizeTeamCode(uTeam) === teamCode;
+                      return (
+                        <button
+                          key={teamCode}
+                          type="button"
+                          onClick={() => setUTeam(teamCode)}
+                          className={`min-h-[38px] px-2 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                            active
+                              ? 'bg-blue-700 border-blue-700 text-white'
+                              : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {teamCode}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setUTeam('')}
+                      className={`min-h-[38px] px-2 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                        !normalizeTeamCode(uTeam)
+                          ? 'bg-slate-800 border-slate-800 text-white'
+                          : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      ไม่ระบุ
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    คนในทีมเดียวกันจะเห็นคิวงานและประวัติตรวจ PM ของทีมร่วมกันทั้งหมด
+                  </p>
                 </div>
 
                 <div>
@@ -938,8 +994,14 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                 </div>
               </div>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                <div className="text-slate-500">แท็บบันทึก PM</div>
+                <div className="text-slate-500">แท็บบันทึก PM (สรุป + 32 คอลัมน์)</div>
                 <div className="font-mono font-semibold text-slate-900 mt-0.5">{meta.tabs.logs}</div>
+              </div>
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                <div className="text-slate-500">แท็บรายการตรวจเช็ก (แยก 32 แถว)</div>
+                <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                  {meta.tabs.logItems}
+                </div>
               </div>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
                 <div className="text-slate-500">แท็บหัวข้อตรวจเช็ก</div>
@@ -947,7 +1009,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                   {meta.tabs.checklists}
                 </div>
               </div>
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg sm:col-span-2">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
                 <div className="text-slate-500">แท็บรายชื่อช่าง (คอลัมน์ users)</div>
                 <div className="font-mono font-semibold text-slate-900 mt-0.5">
                   {meta.tabs.users}

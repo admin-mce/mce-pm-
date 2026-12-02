@@ -13,10 +13,10 @@ import {
 } from 'lucide-react';
 import { getAccessToken, googleSignIn, initAuth, logout } from './services/auth';
 import {
-  convertLegacyPMLogsToReadable,
   fetchSpreadsheetMeta,
   loadAllPMData,
   SheetsAuthError,
+  upgradePMLogsToDualFormat,
 } from './services/sheetsApi';
 import {
   ChecklistTemplateItem,
@@ -35,7 +35,11 @@ import { MachinesView } from './components/MachinesView';
 import { CustomersAndSettingsView } from './components/CustomersAndSettingsView';
 import { ConfirmSheetActionModal } from './components/ConfirmSheetActionModal';
 import { PMLogDetailModal } from './components/PMLogDetailModal';
-import { resolveUserAccess } from './utils/access';
+import {
+  doesLogBelongToUser,
+  doesMachineBelongToUser,
+  resolveUserAccess,
+} from './utils/access';
 
 type AppTab = 'dashboard' | 'pm-form' | 'machines' | 'customers';
 
@@ -64,17 +68,26 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [preselectedMachineId, setPreselectedMachineId] = useState<string | null>(null);
   const [selectedLog, setSelectedLog] = useState<PMLog | null>(null);
+  const [editingLog, setEditingLog] = useState<PMLog | null>(null);
   const [confirmationRequest, setConfirmationRequest] =
     useState<ConfirmationRequest | null>(null);
+
+  const [dualStorageStatus, setDualStorageStatus] = useState<{
+    hasWideLogColumns: boolean;
+    hasLogItemsTab: boolean;
+    logsNeedingMigrationCount: number;
+  } | null>(null);
 
   const userAccess = useMemo(
     () => resolveUserAccess(user?.email, users, user?.displayName),
     [user?.email, users, user?.displayName]
   );
 
-  const legacyJsonLogs = useMemo(
-    () => logs.filter((l) => l.CheckItemsJSON.trim().startsWith('[')),
-    [logs]
+  const needsDualUpgrade = Boolean(
+    dualStorageStatus &&
+      (!dualStorageStatus.hasWideLogColumns ||
+        !dualStorageStatus.hasLogItemsTab ||
+        dualStorageStatus.logsNeedingMigrationCount > 0)
   );
 
   const getPreferredSpreadsheetId = useCallback((): string => {
@@ -100,6 +113,7 @@ export default function App() {
       setLogs(data.logs);
       setChecklists(data.checklists);
       setUsers(data.users);
+      setDualStorageStatus(data.dualStorageStatus);
     } catch (err) {
       if (err instanceof SheetsAuthError) {
         setNeedsAuth(true);
@@ -222,6 +236,7 @@ export default function App() {
   };
 
   const handleStartPMForMachine = (machineId: string) => {
+    setEditingLog(null);
     setPreselectedMachineId(machineId);
     setActiveTab('pm-form');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -238,20 +253,38 @@ export default function App() {
     }
   };
 
-  const handleConvertLegacyLogs = () => {
-    if (!spreadsheetMeta || legacyJsonLogs.length === 0) return;
+  const handleUpgradeDualStorage = () => {
+    if (!spreadsheetMeta) return;
+    const pendingCount = dualStorageStatus?.logsNeedingMigrationCount ?? logs.length;
     setConfirmationRequest({
-      title: 'แปลงข้อมูลเก่าในแท็บ PM_Logs ให้อ่านง่าย',
-      description: `ระบบจะแปลงคอลัมน์ CheckItems ของใบงานเดิมจำนวน ${legacyJsonLogs.length} แถว จากรหัส JSON เป็นข้อความรายการข้อ 1–32 ที่อ่านง่ายใน Google Sheets (ข้อมูลในแอปยังเปิดดูและพิมพ์ได้เหมือนเดิม)`,
-      sheetTabSummary: `แท็บ: ${spreadsheetMeta.tabs.logs} · คอลัมน์ I`,
+      title: 'แยกข้อมูล 32 ข้อลงคอลัมน์และสร้างแท็บ PM_Log_Items',
+      description:
+        'ระบบจะอัปเกรด Google Sheet ให้เก็บทั้ง 2 รูปแบบพร้อมกัน: (1) เพิ่มคอลัมน์ข้อ 1–32 แยกเป็น 32 คอลัมน์ต่อท้ายในแท็บ PM_Logs และ (2) สร้างแท็บ PM_Log_Items แยก 1 ข้อ = 1 แถว เพื่อกรองและทำ Pivot Table ได้ทันที',
+      sheetTabSummary: `แท็บ: ${spreadsheetMeta.tabs.logs} (S–AX) และ ${spreadsheetMeta.tabs.logItems}`,
       details: [
-        { label: 'จำนวนแถวที่จะอัปเดต', value: `${legacyJsonLogs.length} รายการ` },
-        { label: 'หัวคอลัมน์ใหม่', value: 'CheckItems' },
+        {
+          label: 'คอลัมน์ใน PM_Logs',
+          value: 'เพิ่มคอลัมน์ข้อ 1 ถึง 32 (คอลัมน์ S–AX)',
+        },
+        {
+          label: 'แท็บใหม่สำหรับกรองรายข้อ',
+          value: spreadsheetMeta.tabs.logItems,
+        },
+        {
+          label: 'ใบงานเดิมที่จะย้ายเข้าโครงสร้างใหม่',
+          value: `${pendingCount} ใบงาน`,
+        },
       ],
-      confirmLabel: 'แปลงข้อมูลให้อ่านง่ายทันที',
+      confirmLabel: 'อัปเกรดและแยกข้อมูลทันที',
       onConfirm: async () => {
-        await convertLegacyPMLogsToReadable(spreadsheetMeta, logs);
-        await refreshAllData(spreadsheetMeta);
+        const { updatedMeta } = await upgradePMLogsToDualFormat(
+          spreadsheetMeta,
+          logs,
+          machines,
+          customers
+        );
+        setSpreadsheetMeta(updatedMeta);
+        await refreshAllData(updatedMeta);
       },
     });
   };
@@ -344,7 +377,7 @@ export default function App() {
 
   const pageTitles: Record<AppTab, string> = {
     dashboard: 'ภาพรวมการบำรุงรักษาเครื่องจักร',
-    'pm-form': 'บันทึกผลตรวจเช็ก PM หน้างาน',
+    'pm-form': editingLog ? `แก้ไขใบงาน PM · ${editingLog.LogID}` : 'บันทึกผลตรวจเช็ก PM หน้างาน',
     machines: 'ทะเบียนเครื่องจักรและกำหนดการ PM',
     customers: 'ฐานข้อมูลลูกค้าและตั้งค่า Google Sheet',
   };
@@ -355,6 +388,18 @@ export default function App() {
   const selectedLogCustomer = selectedLog
     ? customers.find((c) => c.CusID === selectedLog.CusID)
     : undefined;
+  const assignedMachineIdsForAccess = useMemo(
+    () =>
+      new Set(
+        machines.filter((m) => doesMachineBelongToUser(m, userAccess, users)).map((m) => m.MachineID)
+      ),
+    [machines, userAccess, users]
+  );
+  const canEditSelectedLog = Boolean(
+    selectedLog &&
+      (userAccess.isAdmin ||
+        doesLogBelongToUser(selectedLog, userAccess, assignedMachineIdsForAccess, users))
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
@@ -419,7 +464,10 @@ export default function App() {
                 ) : (
                   <UserCheck className="w-3 h-3 shrink-0" />
                 )}
-                <span className="truncate">{userAccess.roleLabel}</span>
+                <span className="truncate">
+                  {userAccess.roleLabel}
+                  {userAccess.team ? ` · ทีม ${userAccess.team}` : ''}
+                </span>
               </div>
               <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>
             </div>
@@ -460,6 +508,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
+                  setEditingLog(null);
                   setPreselectedMachineId(null);
                   setActiveTab('pm-form');
                 }}
@@ -487,18 +536,22 @@ export default function App() {
             </div>
           )}
 
-          {userAccess.isAdmin && legacyJsonLogs.length > 0 && (
+          {userAccess.isAdmin && needsDualUpgrade && (
             <div className="mb-5 p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span>
-                พบข้อมูลเก่าในแท็บ <strong className="font-mono">{spreadsheetMeta.tabs.logs}</strong>{' '}
-                จำนวน <strong>{legacyJsonLogs.length}</strong> แถว ที่ยังเก็บเป็นรหัส JSON (ดูยากใน Google Sheet)
+                อัปเกรด Google Sheet เป็นแบบ <strong>แยก 32 คอลัมน์</strong> ใน{' '}
+                <strong className="font-mono">{spreadsheetMeta.tabs.logs}</strong> +{' '}
+                <strong>แท็บ {spreadsheetMeta.tabs.logItems} (แยกแถวรายข้อ)</strong>
+                {(dualStorageStatus?.logsNeedingMigrationCount ?? 0) > 0
+                  ? ` — พบ ${dualStorageStatus?.logsNeedingMigrationCount} ใบงานเดิมที่รอแยกข้อมูล`
+                  : ''}
               </span>
               <button
                 type="button"
-                onClick={handleConvertLegacyLogs}
+                onClick={handleUpgradeDualStorage}
                 className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg shrink-0 self-start sm:self-center"
               >
-                แปลงข้อมูลเก่าให้อ่านง่ายทันที
+                แยก 32 คอลัมน์ & สร้างแท็บ PM_Log_Items
               </button>
             </div>
           )}
@@ -529,10 +582,18 @@ export default function App() {
                 userAccess.matchedUser?.users || user?.displayName || user?.email || ''
               }
               preselectedMachineId={preselectedMachineId}
+              editingLog={editingLog}
+              allLogs={logs}
+              onCancelEdit={() => setEditingLog(null)}
               onRequestConfirmation={setConfirmationRequest}
-              onSavedSuccess={async () => {
-                await refreshAllData(spreadsheetMeta);
+              onSavedSuccess={async (updatedMeta) => {
+                const targetMeta = updatedMeta ?? spreadsheetMeta;
+                if (updatedMeta && updatedMeta !== spreadsheetMeta) {
+                  setSpreadsheetMeta(updatedMeta);
+                }
+                await refreshAllData(targetMeta);
                 setPreselectedMachineId(null);
+                setEditingLog(null);
               }}
             />
           )}
@@ -614,6 +675,13 @@ export default function App() {
         log={selectedLog}
         machine={selectedLogMachine}
         customer={selectedLogCustomer}
+        canEdit={canEditSelectedLog}
+        onEdit={(logToEdit) => {
+          setSelectedLog(null);
+          setEditingLog(logToEdit);
+          setActiveTab('pm-form');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onClose={() => setSelectedLog(null)}
       />
     </div>

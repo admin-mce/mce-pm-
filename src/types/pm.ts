@@ -84,6 +84,7 @@ export interface TechUser {
   Role: string;
   Tel: string;
   Email: string;
+  Team: string;
 }
 
 export interface UserAccessContext {
@@ -92,6 +93,7 @@ export interface UserAccessContext {
   isAdmin: boolean;
   displayName: string;
   roleLabel: string;
+  team: string;
   hasEmailMapping: boolean;
 }
 
@@ -99,6 +101,7 @@ export interface SheetTabNames {
   customers: string;
   machines: string;
   logs: string;
+  logItems: string;
   checklists: string;
   users: string;
 }
@@ -107,7 +110,7 @@ export interface SpreadsheetMeta {
   spreadsheetId: string;
   title: string;
   spreadsheetUrl: string;
-  sheets: Array<{ sheetId: number; title: string }>;
+  sheets: Array<{ sheetId: number; title: string; columnCount?: number }>;
   tabs: SheetTabNames;
 }
 

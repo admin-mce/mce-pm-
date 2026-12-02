@@ -27,10 +27,21 @@ import {
   TechUser,
   UserAccessContext,
 } from '../types/pm';
-import { submitPMLogAndSyncMachine } from '../services/sheetsApi';
-import { doesMachineBelongToUser } from '../utils/access';
-import { formatCheckItemsForSheet } from '../utils/checkItemsFormat';
+import {
+  submitPMLogAndSyncMachine,
+  updatePMLogAndSyncMachine,
+} from '../services/sheetsApi';
+import {
+  doesMachineBelongToUser,
+  formatAssignedTargetLabel,
+  normalizeTeamCode,
+} from '../utils/access';
+import {
+  formatCheckItemsForSheet,
+  parseCheckItemsField,
+} from '../utils/checkItemsFormat';
 import { addDaysISO, formatThaiDate, getTodayISO } from '../utils/date';
+import { PMLog } from '../types/pm';
 
 interface PMFormViewProps {
   meta: SpreadsheetMeta;
@@ -41,8 +52,11 @@ interface PMFormViewProps {
   access: UserAccessContext;
   defaultTechnician: string;
   preselectedMachineId?: string | null;
+  editingLog?: PMLog | null;
+  allLogs?: PMLog[];
+  onCancelEdit?: () => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
-  onSavedSuccess: () => Promise<void>;
+  onSavedSuccess: (updatedMeta?: SpreadsheetMeta) => Promise<void>;
 }
 
 interface ResolvedChecklistRow {
@@ -62,6 +76,9 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   access,
   defaultTechnician,
   preselectedMachineId,
+  editingLog = null,
+  allLogs = [],
+  onCancelEdit,
   onRequestConfirmation,
   onSavedSuccess,
 }) => {
@@ -118,6 +135,73 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const [checkEntries, setCheckEntries] = useState<PMCheckItemEntry[]>([]);
 
   useEffect(() => {
+    if (editingLog) {
+      const parsedItems = parseCheckItemsField(editingLog.CheckItemsJSON);
+      const byOrder = new Map<number, PMCheckItemEntry>();
+      const byId = new Map<string, PMCheckItemEntry>();
+      parsedItems.forEach((it, idx) => {
+        if (it.order) byOrder.set(it.order, it);
+        else byOrder.set(idx + 1, it);
+        if (it.templateId) byId.set(it.templateId, it);
+      });
+
+      const hydrated = resolvedRows.map((row) => {
+        const prev = byId.get(row.templateId) ?? byOrder.get(row.order);
+        if (prev) {
+          return {
+            templateId: row.templateId,
+            order: row.order,
+            category: row.category,
+            itemName: row.itemName,
+            result: prev.result,
+            selectedChoice:
+              prev.selectedChoice ||
+              (prev.result === 'PASS'
+                ? row.spec?.passLabel ?? 'O.K.'
+                : prev.result === 'FIX'
+                ? row.spec?.altLabel ?? 'แก้ไข'
+                : 'N/A'),
+            measurements: prev.measurements ?? {},
+            note: prev.note ?? '',
+          };
+        }
+        return {
+          templateId: row.templateId,
+          order: row.order,
+          category: row.category,
+          itemName: row.itemName,
+          result: 'PASS' as CheckItemResult,
+          selectedChoice: row.spec?.passLabel ?? 'O.K.',
+          measurements: {},
+          note: '',
+        };
+      });
+
+      setCheckEntries(hydrated);
+      setSelectedCusID(editingLog.CusID);
+      setSelectedMachineID(editingLog.MachineID);
+      setPmDate(editingLog.PMDate || getTodayISO());
+      setPmType(editingLog.PMType || 'PM ตามรอบปกติ');
+      setAttn(editingLog.ATTN ?? '');
+      setTerm(editingLog.Term ?? '');
+      setTotalHrs(editingLog.TotalHrs ?? '');
+      setLoadHrs(editingLog.LoadHrs ?? '');
+      setOverallResult(editingLog.OverallResult);
+      setFindings(editingLog.Findings ?? '');
+      setActionTaken(editingLog.ActionTaken ?? '');
+      setNextPMDate(
+        editingLog.NextPMDate || addDaysISO(editingLog.PMDate || getTodayISO(), 90)
+      );
+      setSignatureName(editingLog.SignatureName ?? '');
+      const techName = editingLog.Technician || defaultTechnician;
+      setTechnician(techName);
+      setIsCustomTechnician(
+        Boolean(users.length > 0 && techName && !users.some((u) => u.users === techName))
+      );
+      setFormError(null);
+      return;
+    }
+
     setCheckEntries(
       resolvedRows.map((row) => ({
         templateId: row.templateId,
@@ -130,9 +214,10 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         note: '',
       }))
     );
-  }, [resolvedRows]);
+  }, [resolvedRows, editingLog, users, defaultTechnician]);
 
   useEffect(() => {
+    if (editingLog) return;
     if (access.matchedUser && !isCustomTechnician) {
       setTechnician(access.matchedUser.users);
       return;
@@ -146,9 +231,10 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         setTechnician(matchedDefault?.users ?? users[0].users);
       }
     }
-  }, [access.matchedUser, users, defaultTechnician, isCustomTechnician, technician]);
+  }, [editingLog, access.matchedUser, users, defaultTechnician, isCustomTechnician, technician]);
 
   useEffect(() => {
+    if (editingLog) return;
     if (preselectedMachineId) {
       const m = machines.find((x) => x.MachineID === preselectedMachineId);
       if (m) {
@@ -157,7 +243,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         setNextPMDate(addDaysISO(pmDate, m.PMCycleDays || 90));
       }
     }
-  }, [preselectedMachineId, machines]);
+  }, [editingLog, preselectedMachineId, machines]);
 
   const customerMap = useMemo(
     () => new Map(customers.map((c) => [c.CusID, c])),
@@ -171,7 +257,8 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         !access.isAdmin &&
         !showAllMachinesForTech &&
         !preselectedMachineId &&
-        !doesMachineBelongToUser(m, access)
+        !editingLog &&
+        !doesMachineBelongToUser(m, access, users)
       ) {
         return false;
       }
@@ -188,9 +275,11 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     });
   }, [
     machines,
+    users,
     access,
     showAllMachinesForTech,
     preselectedMachineId,
+    editingLog,
     selectedCusID,
     machineQuery,
     customerMap,
@@ -303,9 +392,10 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
       return;
     }
 
-    const logId = `PM-${pmDate.replace(/-/g, '')}-${String(
-      Math.floor(100 + Math.random() * 900)
-    )}`;
+    const isEdit = Boolean(editingLog);
+    const logId = editingLog
+      ? editingLog.LogID
+      : `PM-${pmDate.replace(/-/g, '')}-${String(Math.floor(100 + Math.random() * 900))}`;
     const meterSummary = [
       totalHrs.trim() ? `Total: ${totalHrs.trim()} Hrs` : '',
       loadHrs.trim() ? `Load: ${loadHrs.trim()} Hrs` : '',
@@ -320,11 +410,25 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         ? 'ต้องแก้ไขเพิ่มเติม'
         : 'ไม่ผ่าน — ระงับใช้งาน';
 
+    const hasNewerLogForMachine =
+      isEdit &&
+      allLogs.some(
+        (l) =>
+          l.LogID !== editingLog!.LogID &&
+          l.MachineID === selectedMachine.MachineID &&
+          l.PMDate > pmDate
+      );
+
     onRequestConfirmation({
-      title: 'ยืนยันการบันทึกใบงานตรวจเช็ก PM',
-      description:
-        'ระบบจะบันทึกข้อมูล 32 รายการตรวจเช็กและค่าที่วัดได้ลงใน Google Sheets พร้อมอัปเดตวันครบกำหนด PM ถัดไปของเครื่องจักร',
-      sheetTabSummary: `แท็บ: ${meta.tabs.logs} และ ${meta.tabs.machines}`,
+      title: isEdit ? 'ยืนยันการแก้ไขใบงานตรวจเช็ก PM' : 'ยืนยันการบันทึกใบงานตรวจเช็ก PM',
+      description: isEdit
+        ? `ระบบจะอัปเดตข้อมูลใบงาน ${logId} ทั้งในแท็บ ${meta.tabs.logs} (แถวที่ ${editingLog?.rowNumber}) และแท็บ ${meta.tabs.logItems}${
+            hasNewerLogForMachine ? '' : ' พร้อมซิงก์สถานะเครื่องจักรล่าสุด'
+          }`
+        : 'ระบบจะบันทึกข้อมูลทั้งแบบแยก 32 คอลัมน์ใน PM_Logs และแบบแยก 32 แถวในแท็บ PM_Log_Items พร้อมอัปเดตวันครบกำหนด PM ถัดไปของเครื่องจักร',
+      sheetTabSummary: `แท็บ: ${meta.tabs.logs}, ${meta.tabs.logItems}${
+        hasNewerLogForMachine ? '' : ` และ ${meta.tabs.machines}`
+      }`,
       details: [
         { label: 'เลขที่ใบงาน', value: logId },
         {
@@ -342,46 +446,103 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         },
         { label: 'กำหนด PM ถัดไป', value: formatThaiDate(nextPMDate) },
       ],
-      confirmLabel: 'ยืนยันบันทึกลง Google Sheets',
+      confirmLabel: isEdit ? 'บันทึกการแก้ไขลง Google Sheets' : 'ยืนยันบันทึกลง Google Sheets',
       onConfirm: async () => {
-        await submitPMLogAndSyncMachine(
-          meta,
-          {
-            LogID: logId,
-            Timestamp: new Date().toLocaleString('th-TH'),
-            PMDate: pmDate,
-            MachineID: selectedMachine.MachineID,
-            CusID: selectedMachine.CusID,
-            Technician: technician.trim(),
-            PMType: pmType,
-            OverallResult: overallResult,
-            CheckItemsJSON: formatCheckItemsForSheet(checkEntries),
-            MeterReading: meterSummary,
-            Findings: findings.trim(),
-            ActionTaken: actionTaken.trim(),
-            NextPMDate: nextPMDate,
-            SignatureName: signatureName.trim(),
-            ATTN: attn.trim(),
-            Term: term.trim(),
-            TotalHrs: totalHrs.trim(),
-            LoadHrs: loadHrs.trim(),
-          },
-          selectedMachine
-        );
-        await onSavedSuccess();
+        const logPayload = {
+          LogID: logId,
+          Timestamp: editingLog?.Timestamp || new Date().toLocaleString('th-TH'),
+          PMDate: pmDate,
+          MachineID: selectedMachine.MachineID,
+          CusID: selectedMachine.CusID,
+          Technician: technician.trim(),
+          PMType: pmType,
+          OverallResult: overallResult,
+          CheckItemsJSON: formatCheckItemsForSheet(checkEntries),
+          MeterReading: meterSummary,
+          Findings: findings.trim(),
+          ActionTaken: actionTaken.trim(),
+          NextPMDate: nextPMDate,
+          SignatureName: signatureName.trim(),
+          ATTN: attn.trim(),
+          Term: term.trim(),
+          TotalHrs: totalHrs.trim(),
+          LoadHrs: loadHrs.trim(),
+        };
+
+        const updatedMeta = isEdit
+          ? await updatePMLogAndSyncMachine(
+              meta,
+              editingLog!.rowNumber,
+              logPayload,
+              selectedMachine,
+              selectedCustomer,
+              checkEntries,
+              !hasNewerLogForMachine
+            )
+          : await submitPMLogAndSyncMachine(
+              meta,
+              logPayload,
+              selectedMachine,
+              selectedCustomer,
+              checkEntries
+            );
+
+        await onSavedSuccess(updatedMeta);
         setSavedBanner(
-          `บันทึกใบงาน ${logId} สำหรับเครื่อง ${selectedMachine.MachineID} ลง Google Sheets เรียบร้อยแล้ว`
+          isEdit
+            ? `แก้ไขใบงาน ${logId} สำหรับเครื่อง ${selectedMachine.MachineID} ใน Google Sheets เรียบร้อยแล้ว`
+            : `บันทึกใบงาน ${logId} สำหรับเครื่อง ${selectedMachine.MachineID} ลง Google Sheets เรียบร้อยแล้ว`
         );
-        setFindings('');
-        setActionTaken('');
-        setTotalHrs('');
-        setLoadHrs('');
+        if (!isEdit) {
+          setFindings('');
+          setActionTaken('');
+          setTotalHrs('');
+          setLoadHrs('');
+        }
       },
     });
   };
 
+  const resetAfterCancelEdit = () => {
+    setPmDate(getTodayISO());
+    setPmType('PM ตามรอบปกติ');
+    setAttn('');
+    setTerm('');
+    setTotalHrs('');
+    setLoadHrs('');
+    setOverallResult('PASS');
+    setFindings('');
+    setActionTaken('');
+    setNextPMDate(addDaysISO(getTodayISO(), 90));
+    setSignatureName('');
+    setFormError(null);
+    onCancelEdit?.();
+  };
+
   return (
     <form onSubmit={handleSubmit} className="space-y-6 pb-24 lg:pb-8 max-w-5xl mx-auto">
+      {editingLog && (
+        <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-sm text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="font-semibold">
+              กำลังแก้ไขใบงาน PM: <span className="font-mono">{editingLog.LogID}</span>
+            </div>
+            <div className="text-xs text-blue-700 mt-0.5">
+              แก้ไขข้อมูลและค่าที่วัดได้จากฟอร์มด้านล่าง แล้วกดบันทึกเพื่ออัปเดตทั้ง Google Sheet
+            </div>
+          </div>
+          {onCancelEdit && (
+            <button
+              type="button"
+              onClick={resetAfterCancelEdit}
+              className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-blue-800 bg-white border border-blue-300 hover:bg-blue-100 rounded-lg shrink-0 self-start sm:self-center"
+            >
+              ยกเลิกการแก้ไข
+            </button>
+          )}
+        </div>
+      )}
+
       {savedBanner && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center gap-2.5">
           <Check className="w-4 h-4 shrink-0" />
@@ -415,7 +576,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                   onChange={(e) => setShowAllMachinesForTech(e.target.checked)}
                   className="w-4 h-4 rounded border-slate-300 text-blue-700"
                 />
-                <span>แสดงเครื่องจักรทั้งหมด</span>
+                <span>แสดงเครื่องจักรทุกทีม</span>
               </label>
             )}
             {selectedMachine && (
@@ -494,6 +655,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                   <div className="text-xs text-slate-500 mt-0.5 truncate">
                     {cus ? cus.CusName : m.CusID}
                     {m.SerialNo ? ` · S/N: ${m.SerialNo}` : ''}
+                    {m.AssignedTech ? ` · ${formatAssignedTargetLabel(m.AssignedTech, users)}` : ''}
                   </div>
                 </button>
               );
@@ -658,12 +820,16 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                 required
                 className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
-                {users.map((u) => (
-                  <option key={u.UserID + u.rowNumber} value={u.users}>
-                    {u.users}
-                    {u.Role ? ` (${u.Role})` : ''}
-                  </option>
-                ))}
+                {users.map((u) => {
+                  const teamCode = normalizeTeamCode(u.Team);
+                  return (
+                    <option key={u.UserID + u.rowNumber} value={u.users}>
+                      {u.users}
+                      {teamCode ? ` · ทีม ${teamCode}` : ''}
+                      {u.Role ? ` (${u.Role})` : ''}
+                    </option>
+                  );
+                })}
                 <option value="__custom__">+ ระบุชื่อช่างอื่นเอง...</option>
               </select>
             ) : (
@@ -969,13 +1135,24 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           </div>
         </div>
 
-        <div className="pt-2 flex flex-col sm:flex-row sm:justify-end">
+        <div className="pt-2 flex flex-col sm:flex-row sm:justify-end gap-2.5">
+          {editingLog && onCancelEdit && (
+            <button
+              type="button"
+              onClick={resetAfterCancelEdit}
+              className="w-full sm:w-auto min-h-[48px] px-5 py-3 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl inline-flex items-center justify-center transition-colors"
+            >
+              ยกเลิกการแก้ไข
+            </button>
+          )}
           <button
             type="submit"
             className="w-full sm:w-auto min-h-[48px] px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
           >
             <ClipboardCheck className="w-4 h-4" />
-            <span>บันทึกใบงาน PM ลง Google Sheets</span>
+            <span>
+              {editingLog ? 'บันทึกการแก้ไขใบงาน PM ลง Google Sheets' : 'บันทึกใบงาน PM ลง Google Sheets'}
+            </span>
           </button>
         </div>
       </section>

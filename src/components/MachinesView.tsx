@@ -19,7 +19,14 @@ import {
   UserAccessContext,
 } from '../types/pm';
 import { deleteSheetRow, saveMachine } from '../services/sheetsApi';
-import { doesMachineBelongToUser } from '../utils/access';
+import {
+  doesMachineBelongToUser,
+  doesMachineMatchAdminFilter,
+  extractAssignedTeamCode,
+  formatAssignedTargetLabel,
+  normalizeTeamCode,
+  PM_TEAMS,
+} from '../utils/access';
 import { addDaysISO, diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
 
@@ -86,17 +93,11 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   const filteredMachines = useMemo(() => {
     const q = query.trim().toLowerCase();
     return machines.filter((m) => {
-      if (!access.isAdmin && !showAllForTech && !doesMachineBelongToUser(m, access)) {
+      if (!access.isAdmin && !showAllForTech && !doesMachineBelongToUser(m, access, users)) {
         return false;
       }
-      if (access.isAdmin && techFilter) {
-        if (techFilter === '__unassigned__' && (m.AssignedTech ?? '').trim()) return false;
-        if (
-          techFilter !== '__unassigned__' &&
-          (m.AssignedTech ?? '').trim().toLowerCase() !== techFilter.toLowerCase()
-        ) {
-          return false;
-        }
+      if (access.isAdmin && techFilter && !doesMachineMatchAdminFilter(m, techFilter, users)) {
+        return false;
       }
       if (customerFilter && m.CusID !== customerFilter) return false;
       const diff = diffDaysFromToday(m.NextPMDate);
@@ -118,6 +119,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
     });
   }, [
     machines,
+    users,
     access,
     showAllForTech,
     techFilter,
@@ -167,7 +169,8 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
     setFPowerKW(m.PowerKW ?? '');
     setFVoltageV(m.VoltageV ?? '');
     setFPressureBar(m.PressureBar ?? '');
-    setFAssignedTech(m.AssignedTech ?? '');
+    const teamCode = extractAssignedTeamCode(m.AssignedTech);
+    setFAssignedTech(teamCode ? `ทีม ${teamCode}` : m.AssignedTech ?? '');
     setIsModalOpen(true);
   };
 
@@ -282,15 +285,28 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
               <select
                 value={techFilter}
                 onChange={(e) => setTechFilter(e.target.value)}
-                className="h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 sm:w-52"
+                className="h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 sm:w-56"
               >
-                <option value="">ผู้รับผิดชอบทั้งหมด</option>
-                {users.map((u) => (
-                  <option key={u.UserID + u.rowNumber} value={u.users}>
-                    {u.users}
-                  </option>
-                ))}
-                <option value="__unassigned__">ยังไม่ระบุช่าง</option>
+                <option value="">ผู้รับผิดชอบ / ทุกทีม</option>
+                <optgroup label="กรองตามทีม">
+                  {PM_TEAMS.map((teamCode) => (
+                    <option key={teamCode} value={`__team__:${teamCode}`}>
+                      ทีม {teamCode}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="กรองตามรายชื่อช่าง">
+                  {users.map((u) => {
+                    const teamCode = normalizeTeamCode(u.Team);
+                    return (
+                      <option key={u.UserID + u.rowNumber} value={u.users}>
+                        {u.users}
+                        {teamCode ? ` (ทีม ${teamCode})` : ''}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+                <option value="__unassigned__">ยังไม่ระบุทีม / ช่าง</option>
               </select>
             )}
           </div>
@@ -312,7 +328,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                 onChange={(e) => setShowAllForTech(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 text-blue-700"
               />
-              <span>แสดงเครื่องจักรทั้งหมดในบริษัท</span>
+              <span>แสดงเครื่องจักรทุกทีมในบริษัท</span>
             </label>
           )}
         </div>
@@ -388,7 +404,8 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                         <td className="py-3 px-4">
                           <div className="text-slate-900">{cus ? cus.CusName : m.CusID}</div>
                           <div className="text-xs text-slate-500">
-                            {m.Location || '—'} · ผู้รับผิดชอบ: {m.AssignedTech || 'ยังไม่ระบุ'}
+                            {m.Location || '—'} · ผู้รับผิดชอบ:{' '}
+                            {formatAssignedTargetLabel(m.AssignedTech, users)}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-xs">
@@ -474,7 +491,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                         {m.Location ? ` · ${m.Location}` : ''}
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        ผู้รับผิดชอบ: {m.AssignedTech || 'ยังไม่ระบุ'}
+                        ผู้รับผิดชอบ: {formatAssignedTargetLabel(m.AssignedTech, users)}
                       </div>
                     </div>
                   </div>
@@ -739,19 +756,38 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  ช่างผู้รับผิดชอบคิวงาน PM (AssignedTech)
+                  ทีม / ช่างผู้รับผิดชอบคิวงาน PM (AssignedTech)
                 </label>
                 <select
                   value={fAssignedTech}
                   onChange={(e) => setFAssignedTech(e.target.value)}
                   className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg"
                 >
-                  <option value="">-- ยังไม่มอบหมายช่าง --</option>
-                  {users.map((u) => (
-                    <option key={u.UserID + u.rowNumber} value={u.users}>
-                      {u.users} {u.Role ? `(${u.Role})` : ''}
-                    </option>
-                  ))}
+                  <option value="">-- ยังไม่มอบหมายทีม / ช่าง --</option>
+                  <optgroup label="มอบหมายให้ทีม (ทุกคนในทีมเห็นและตรวจแทนกันได้)">
+                    {PM_TEAMS.map((teamCode) => (
+                      <option key={teamCode} value={`ทีม ${teamCode}`}>
+                        ทีม {teamCode}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="มอบหมายให้ช่างรายบุคคล">
+                    {users.map((u) => {
+                      const teamCode = normalizeTeamCode(u.Team);
+                      return (
+                        <option key={u.UserID + u.rowNumber} value={u.users}>
+                          {u.users}
+                          {teamCode ? ` · ทีม ${teamCode}` : ''}
+                          {u.Role ? ` (${u.Role})` : ''}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                  {fAssignedTech &&
+                    !PM_TEAMS.some((t) => `ทีม ${t}` === fAssignedTech) &&
+                    !users.some((u) => u.users === fAssignedTech) && (
+                      <option value={fAssignedTech}>{fAssignedTech}</option>
+                    )}
                 </select>
               </div>
             </div>

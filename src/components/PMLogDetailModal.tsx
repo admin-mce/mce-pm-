@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, X } from 'lucide-react';
+import { Edit3, Printer, X } from 'lucide-react';
 import { Customer, Machine, PMLog } from '../types/pm';
 import { formatMeasurementsText, parseCheckItemsField } from '../utils/checkItemsFormat';
 import { formatThaiDate } from '../utils/date';
@@ -9,6 +9,8 @@ interface PMLogDetailModalProps {
   log: PMLog | null;
   machine?: Machine;
   customer?: Customer;
+  canEdit?: boolean;
+  onEdit?: (log: PMLog) => void;
   onClose: () => void;
 }
 
@@ -16,6 +18,8 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
   log,
   machine,
   customer,
+  canEdit = false,
+  onEdit,
   onClose,
 }) => {
   if (!log) return null;
@@ -29,16 +33,26 @@ export const PMLogDetailModal: React.FC<PMLogDetailModalProps> = ({
       aria-modal="true"
     >
       <div className="w-full sm:max-w-4xl max-h-[94vh] bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-slate-200 no-print">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900 font-mono tabular-nums">
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 no-print">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold text-slate-900 font-mono tabular-nums truncate">
               ใบรายงานผลตรวจเช็ก PM · {log.LogID}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
               วันที่ตรวจ {formatThaiDate(log.PMDate)} · {log.PMType}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            {canEdit && onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(log)}
+                className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>แก้ไขใบงาน</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => window.print()}

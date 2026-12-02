@@ -9,7 +9,14 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { Customer, Machine, PMLog, TechUser, UserAccessContext } from '../types/pm';
-import { doesLogBelongToUser, doesMachineBelongToUser } from '../utils/access';
+import {
+  doesLogBelongToUser,
+  doesLogMatchAdminFilter,
+  doesMachineBelongToUser,
+  doesMachineMatchAdminFilter,
+  normalizeTeamCode,
+  PM_TEAMS,
+} from '../utils/access';
 import { diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
 
@@ -41,40 +48,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const customerMap = useMemo(() => new Map(customers.map((c) => [c.CusID, c])), [customers]);
   const machineMap = useMemo(() => new Map(machines.map((m) => [m.MachineID, m])), [machines]);
 
-  // Filter machines by user role (Admin sees all or selected tech; Technician sees only own assigned)
+  // Filter machines by user role (Admin sees all or selected team/tech; Technician sees own & team queues)
   const visibleMachines = useMemo(() => {
     if (access.isAdmin) {
-      if (!adminTechFilter) return machines;
-      if (adminTechFilter === '__unassigned__') {
-        return machines.filter((m) => !(m.AssignedTech ?? '').trim());
-      }
-      return machines.filter(
-        (m) => (m.AssignedTech ?? '').trim().toLowerCase() === adminTechFilter.toLowerCase()
-      );
+      return machines.filter((m) => doesMachineMatchAdminFilter(m, adminTechFilter, users));
     }
-    return machines.filter((m) => doesMachineBelongToUser(m, access));
-  }, [machines, access, adminTechFilter]);
+    return machines.filter((m) => doesMachineBelongToUser(m, access, users));
+  }, [machines, users, access, adminTechFilter]);
 
   const visibleMachineIds = useMemo(
     () => new Set(visibleMachines.map((m) => m.MachineID)),
     [visibleMachines]
   );
 
-  // Filter logs by user role
+  // Filter logs by user role and team
   const visibleLogs = useMemo(() => {
     if (access.isAdmin) {
-      if (!adminTechFilter) return logs;
-      if (adminTechFilter === '__unassigned__') {
-        return logs.filter((l) => visibleMachineIds.has(l.MachineID));
-      }
-      return logs.filter(
-        (l) =>
-          (l.Technician ?? '').trim().toLowerCase() === adminTechFilter.toLowerCase() ||
-          visibleMachineIds.has(l.MachineID)
+      return logs.filter((l) =>
+        doesLogMatchAdminFilter(l, adminTechFilter, visibleMachineIds, users)
       );
     }
-    return logs.filter((l) => doesLogBelongToUser(l, access, visibleMachineIds));
-  }, [logs, access, adminTechFilter, visibleMachineIds]);
+    return logs.filter((l) => doesLogBelongToUser(l, access, visibleMachineIds, users));
+  }, [logs, users, access, adminTechFilter, visibleMachineIds]);
 
   const currentMonthPrefix = getTodayISO().slice(0, 7);
   const logsThisMonth = visibleLogs.filter((l) => l.PMDate.startsWith(currentMonthPrefix));
@@ -136,6 +131,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="text-sm font-semibold text-slate-900">{access.displayName}</span>
+              {access.team && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span className="text-xs font-semibold text-amber-800">
+                    ทีม {access.team}
+                  </span>
+                </>
+              )}
               <span className="text-slate-300">·</span>
               <span
                 className={`text-xs font-semibold ${
@@ -148,6 +151,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="text-xs text-slate-500 mt-0.5">
               {access.isAdmin
                 ? 'สิทธิ์ผู้ดูแลระบบ — แสดงคิวงานเครื่องจักรและประวัติทั้งหมดในระบบ'
+                : access.team
+                ? `สิทธิ์ช่างเทคนิค (ทีม ${access.team}) — แสดงคิวงานเครื่องจักรและประวัติของทีม ${access.team} และงานของคุณ`
                 : 'สิทธิ์ช่างเทคนิค — แสดงเฉพาะคิวงานเครื่องจักรที่ได้รับมอบหมายให้คุณ'}
             </div>
           </div>
@@ -158,16 +163,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <select
               value={adminTechFilter}
               onChange={(e) => setAdminTechFilter(e.target.value)}
-              aria-label="กรองคิวงานตามช่างเทคนิค"
+              aria-label="กรองคิวงานตามทีมหรือช่างเทคนิค"
               className="h-10 px-3 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               <option value="">ดูงานทั้งหมด ({machines.length} เครื่อง)</option>
-              {users.map((u) => (
-                <option key={u.UserID + u.rowNumber} value={u.users}>
-                  คิวของ: {u.users}
-                </option>
-              ))}
-              <option value="__unassigned__">ยังไม่ระบุช่างผู้รับผิดชอบ</option>
+              <optgroup label="กรองตามทีม">
+                {PM_TEAMS.map((teamCode) => (
+                  <option key={teamCode} value={`__team__:${teamCode}`}>
+                    คิวของ: ทีม {teamCode}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="กรองตามรายชื่อช่าง">
+                {users.map((u) => {
+                  const teamCode = normalizeTeamCode(u.Team);
+                  return (
+                    <option key={u.UserID + u.rowNumber} value={u.users}>
+                      คิวของ: {u.users}
+                      {teamCode ? ` (ทีม ${teamCode})` : ''}
+                    </option>
+                  );
+                })}
+              </optgroup>
+              <option value="__unassigned__">ยังไม่ระบุทีม / ช่าง</option>
             </select>
           </div>
         )}
@@ -202,7 +220,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <section aria-label="สรุปสถานะ PM" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="text-xs font-medium text-slate-500">
-            {access.isAdmin ? 'เครื่องจักรในระบบ' : 'เครื่องจักรที่รับผิดชอบ'}
+            {access.isAdmin
+              ? 'เครื่องจักรในระบบ'
+              : access.team
+              ? `เครื่องจักรทีม ${access.team}`
+              : 'เครื่องจักรที่รับผิดชอบ'}
           </div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <span className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums">
