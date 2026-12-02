@@ -273,8 +273,8 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Abnormal',
     hasChoiceButtons: false,
     fields: [
-      { key: 'primaryV', label: 'Primary', unit: 'V.' },
-      { key: 'secondaryV', label: 'Secondary', unit: 'V.' },
+      { key: 'primaryV', label: 'Primary', unit: 'V.', type: 'number' },
+      { key: 'secondaryV', label: 'Secondary', unit: 'V.', type: 'number' },
       { key: 'acDc', label: 'Type', type: 'select', options: ['VAC', 'VDC'] },
     ],
   },
@@ -287,9 +287,9 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Abnormal',
     hasChoiceButtons: false,
     fields: [
-      { key: 'vL1L2', label: 'L1-L2', unit: 'V.' },
-      { key: 'vL2L3', label: 'L2-L3', unit: 'V.' },
-      { key: 'vL1L3', label: 'L1-L3', unit: 'V.' },
+      { key: 'vL1L2', label: 'L1-L2', unit: 'V.', type: 'number' },
+      { key: 'vL2L3', label: 'L2-L3', unit: 'V.', type: 'number' },
+      { key: 'vL1L3', label: 'L1-L3', unit: 'V.', type: 'number' },
     ],
   },
   {
@@ -301,13 +301,13 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Abnormal',
     hasChoiceButtons: false,
     fields: [
-      { key: 'rateCurrent', label: 'Rate current', unit: 'A.' },
-      { key: 'aL1Load', label: 'L1 On-load', unit: 'A.' },
-      { key: 'aL1Idle', label: 'L1 Idle', unit: 'A.' },
-      { key: 'aL2Load', label: 'L2 On-load', unit: 'A.' },
-      { key: 'aL2Idle', label: 'L2 Idle', unit: 'A.' },
-      { key: 'aL3Load', label: 'L3 On-load', unit: 'A.' },
-      { key: 'aL3Idle', label: 'L3 Idle', unit: 'A.' },
+      { key: 'rateCurrent', label: 'Rate current', unit: 'A.', type: 'number' },
+      { key: 'aL1Load', label: 'L1 On-load', unit: 'A.', type: 'number' },
+      { key: 'aL1Idle', label: 'L1 Idle', unit: 'A.', type: 'number' },
+      { key: 'aL2Load', label: 'L2 On-load', unit: 'A.', type: 'number' },
+      { key: 'aL2Idle', label: 'L2 Idle', unit: 'A.', type: 'number' },
+      { key: 'aL3Load', label: 'L3 On-load', unit: 'A.', type: 'number' },
+      { key: 'aL3Idle', label: 'L3 Idle', unit: 'A.', type: 'number' },
     ],
   },
   {
@@ -319,8 +319,8 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Adjusted',
     hasChoiceButtons: false,
     fields: [
-      { key: 'onLoadBar', label: 'On-load', unit: 'bar./psi' },
-      { key: 'idleBar', label: 'Idle', unit: 'bar./psi' },
+      { key: 'onLoadBar', label: 'On-load', unit: 'bar./psi', type: 'number' },
+      { key: 'idleBar', label: 'Idle', unit: 'bar./psi', type: 'number' },
     ],
   },
   {
@@ -332,10 +332,10 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Adjusted',
     hasChoiceButtons: false,
     fields: [
-      { key: 'motorL1', label: 'Motor L1', unit: 'A.' },
-      { key: 'motorL2', label: 'Motor L2', unit: 'A.' },
-      { key: 'motorL3', label: 'Motor L3', unit: 'A.' },
-      { key: 'overloadA', label: 'Overload', unit: 'A.' },
+      { key: 'motorL1', label: 'Motor L1', unit: 'A.', type: 'number' },
+      { key: 'motorL2', label: 'Motor L2', unit: 'A.', type: 'number' },
+      { key: 'motorL3', label: 'Motor L3', unit: 'A.', type: 'number' },
+      { key: 'overloadA', label: 'Overload', unit: 'A.', type: 'number' },
     ],
   },
   {
