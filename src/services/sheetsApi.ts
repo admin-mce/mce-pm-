@@ -22,7 +22,7 @@ import {
   formatCheckItemsForSheet,
   parseCheckItemsField,
 } from '../utils/checkItemsFormat';
-import { clearAccessToken, getAccessToken } from './auth';
+import { clearAccessToken, getAccessToken, getSheetsBackendStatus } from './auth';
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 
@@ -201,7 +201,114 @@ export class SheetsAuthError extends Error {
   }
 }
 
+function parseSheetsUrlForProxy(url: string): {
+  spreadsheetId?: string;
+  endpoint: string;
+  query: Array<[string, string]>;
+} {
+  const parsed = new URL(url);
+  const prefix = '/v4/spreadsheets';
+  const rest = parsed.pathname.startsWith(prefix)
+    ? parsed.pathname.slice(prefix.length)
+    : parsed.pathname;
+  const query = Array.from(parsed.searchParams.entries());
+
+  if (!rest || rest === '/') {
+    return { endpoint: '', query };
+  }
+
+  const match = rest.match(/^\/([^/:]+)(.*)$/);
+  if (!match) {
+    return { endpoint: rest, query };
+  }
+
+  return {
+    spreadsheetId: decodeURIComponent(match[1]),
+    endpoint: match[2] || '',
+    query,
+  };
+}
+
+async function performBackendProxyFetch(
+  url: string,
+  options: RequestInit,
+  forceRefreshToken = false
+): Promise<Response> {
+  const token = await getAccessToken(forceRefreshToken);
+  if (!token) {
+    throw new SheetsAuthError('ยังไม่ได้เข้าสู่ระบบ Google กรุณาลงชื่อเข้าใช้ก่อน');
+  }
+
+  const { spreadsheetId, endpoint, query } = parseSheetsUrlForProxy(url);
+  let parsedBody: unknown = undefined;
+  if (typeof options.body === 'string' && options.body.length > 0) {
+    parsedBody = JSON.parse(options.body);
+  }
+
+  return fetch('/api/sheets/proxy', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      method: (options.method || 'GET').toUpperCase(),
+      spreadsheetId,
+      endpoint,
+      query,
+      body: parsedBody,
+    }),
+  });
+}
+
 async function authorizedFetch(url: string, options: RequestInit = {}) {
+  const backendStatus = await getSheetsBackendStatus();
+
+  if (backendStatus.mode === 'service_account') {
+    let res = await performBackendProxyFetch(url, options, false);
+    if (res.status === 401) {
+      res = await performBackendProxyFetch(url, options, true);
+    }
+
+    if (res.status === 401) {
+      throw new SheetsAuthError('Session หมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+    }
+
+    if (!res.ok) {
+      let rawMessage = `Google Sheets API Error (${res.status})`;
+      try {
+        const errBody = await res.json();
+        if (errBody?.error?.message) {
+          rawMessage = errBody.error.message;
+        }
+      } catch {
+        // ignore json parse failure
+      }
+
+      if (res.status === 403) {
+        const isGooglePermissionErr =
+          rawMessage.toLowerCase().includes('caller does not have permission') ||
+          rawMessage.toLowerCase().includes('the caller does not have permission');
+        if (isGooglePermissionErr && backendStatus.serviceAccountEmail) {
+          throw new Error(
+            `Service Account (${backendStatus.serviceAccountEmail}) ยังไม่มีสิทธิ์เปิดไฟล์ Google Sheet นี้ — กรุณาให้เจ้าของไฟล์กด Share (แชร์) ให้อีเมล ${backendStatus.serviceAccountEmail} เป็น Editor ก่อนครับ`
+          );
+        }
+        throw new Error(rawMessage);
+      }
+      if (res.status === 404) {
+        throw new Error(
+          'ไม่พบไฟล์ Google Sheet นี้ กรุณาตรวจสอบว่าลิงก์หรือ Spreadsheet ID ถูกต้อง'
+        );
+      }
+      throw new Error(rawMessage);
+    }
+
+    return res.json();
+  }
+
+  // Fallback: direct client-side OAuth token mode
   const token = await getAccessToken();
   if (!token) {
     throw new SheetsAuthError('ยังไม่ได้เข้าสู่ระบบ Google กรุณาลงชื่อเข้าใช้ก่อน');

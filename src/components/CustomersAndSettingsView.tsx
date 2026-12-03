@@ -34,6 +34,7 @@ import {
   saveCustomer,
   saveTechUser,
 } from '../services/sheetsApi';
+import { SheetsBackendStatus } from '../services/auth';
 import { isAdminRole, normalizeTeamCode, PM_TEAMS } from '../utils/access';
 import { parseCustomersFromCSV } from '../utils/csv';
 
@@ -43,6 +44,7 @@ interface CustomersAndSettingsViewProps {
   checklists: ChecklistTemplateItem[];
   users: TechUser[];
   access: UserAccessContext;
+  backendStatus?: SheetsBackendStatus | null;
   isRefreshing: boolean;
   onRefresh: () => Promise<void>;
   onSwitchSpreadsheet: () => void;
@@ -57,6 +59,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
   checklists,
   users,
   access,
+  backendStatus = null,
   isRefreshing,
   onRefresh,
   onSwitchSpreadsheet,
@@ -1029,6 +1032,46 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-800">
+                โหมดการเชื่อมต่อหลังบ้าน (Single Sign-On)
+              </span>
+              <span
+                className={`font-semibold ${
+                  backendStatus?.mode === 'service_account' ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {backendStatus?.mode === 'service_account'
+                  ? 'Service Account (ล็อกอินครั้งเดียวถาวร)'
+                  : 'Browser OAuth (ยังไม่ได้ใส่คีย์ Service Account)'}
+              </span>
+            </div>
+            {backendStatus?.mode === 'service_account' ? (
+              <div className="space-y-1 text-slate-600 leading-relaxed">
+                <p>
+                  ระบบหลังบ้านใช้ Google Service Account เชื่อม Google Sheets แทนเบราว์เซอร์แล้ว
+                  ทีมช่างทุกคนจึงล็อกอินเพียงครั้งเดียวและใช้งานได้ต่อเนื่องโดยไม่เด้งหลุดทุกชั่วโมง
+                </p>
+                {backendStatus.serviceAccountEmail && (
+                  <p className="font-mono text-[11px] text-slate-700 break-all">
+                    Service Account: {backendStatus.serviceAccountEmail}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1 text-slate-600 leading-relaxed">
+                <p>
+                  ขณะนี้ยังทำงานในโหมด Browser OAuth — หากต้องการเปิดใช้{' '}
+                  <strong>ล็อกอินครั้งเดียวถาวร</strong> ให้กด <strong>Share (Editor)</strong>{' '}
+                  ไฟล์ Google Sheet นี้ให้อีเมล Service Account (<code className="font-mono">seets-backend-bot@...</code>)
+                  แล้วนำเนื้อหาไฟล์ JSON ไปใส่ใน Secret ชื่อ{' '}
+                  <code className="font-mono">GOOGLE_SERVICE_ACCOUNT_JSON</code> ในหน้าตั้งค่า AI Studio
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 pt-2">

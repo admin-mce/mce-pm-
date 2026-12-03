@@ -13,9 +13,89 @@ const auth = getAuth(app);
 
 export const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
 
-function buildProvider(options?: { loginHint?: string | null; forceSelectAccount?: boolean }) {
+export type SheetsAuthMode = 'service_account' | 'client_oauth';
+
+export interface SheetsBackendStatus {
+  configured: boolean;
+  mode: SheetsAuthMode;
+  serviceAccountEmail: string | null;
+  defaultSpreadsheetId?: string;
+}
+
+let cachedBackendStatus: SheetsBackendStatus | null = null;
+let pendingBackendStatusPromise: Promise<SheetsBackendStatus> | null = null;
+
+export async function getSheetsBackendStatus(
+  forceRefresh = false,
+  userForToken?: User | null
+): Promise<SheetsBackendStatus> {
+  if (cachedBackendStatus && !forceRefresh && !(userForToken && cachedBackendStatus.configured && !cachedBackendStatus.serviceAccountEmail)) {
+    return cachedBackendStatus;
+  }
+
+  if (pendingBackendStatusPromise && !forceRefresh) {
+    return pendingBackendStatusPromise;
+  }
+
+  const runFetch = async (): Promise<SheetsBackendStatus> => {
+    try {
+      const targetUser = userForToken ?? auth.currentUser;
+      const headers: Record<string, string> = {};
+      if (targetUser) {
+        try {
+          const idToken = await targetUser.getIdToken();
+          if (idToken) {
+            headers.Authorization = `Bearer ${idToken}`;
+          }
+        } catch {
+          // ignore if token unavailable
+        }
+      }
+
+      const res = await fetch('/api/sheets/status', {
+        credentials: 'same-origin',
+        headers,
+      });
+      if (!res.ok) {
+        throw new Error(`Status HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as Partial<SheetsBackendStatus>;
+      const status: SheetsBackendStatus = {
+        configured: Boolean(data.configured),
+        mode: data.mode === 'service_account' ? 'service_account' : 'client_oauth',
+        serviceAccountEmail:
+          typeof data.serviceAccountEmail === 'string' ? data.serviceAccountEmail : null,
+        defaultSpreadsheetId:
+          typeof data.defaultSpreadsheetId === 'string' ? data.defaultSpreadsheetId : undefined,
+      };
+      cachedBackendStatus = status;
+      return status;
+    } catch {
+      const fallback: SheetsBackendStatus = cachedBackendStatus ?? {
+        configured: false,
+        mode: 'client_oauth',
+        serviceAccountEmail: null,
+      };
+      cachedBackendStatus = fallback;
+      return fallback;
+    }
+  };
+
+  pendingBackendStatusPromise = runFetch().finally(() => {
+    pendingBackendStatusPromise = null;
+  });
+
+  return pendingBackendStatusPromise;
+}
+
+function buildProvider(
+  mode: SheetsAuthMode,
+  options?: { loginHint?: string | null; forceSelectAccount?: boolean }
+) {
   const provider = new GoogleAuthProvider();
-  SCOPES.forEach((scope) => provider.addScope(scope));
+  if (mode === 'client_oauth') {
+    SCOPES.forEach((scope) => provider.addScope(scope));
+  }
   if (options?.forceSelectAccount) {
     provider.setCustomParameters({ prompt: 'select_account' });
   } else if (options?.loginHint) {
@@ -26,7 +106,7 @@ function buildProvider(options?: { loginHint?: string | null; forceSelectAccount
 
 // Flag to indicate if we are in the middle of a sign-in flow.
 let isSigningIn = false;
-// Cache the access token strictly in memory (never localStorage/sessionStorage).
+// Cache the client OAuth access token strictly in memory (only used in client_oauth fallback mode).
 let cachedAccessToken: string | null = null;
 
 export const initAuth = (
@@ -34,7 +114,20 @@ export const initAuth = (
   onAuthFailure?: (user: User | null) => void
 ) => {
   return onAuthStateChanged(auth, async (user: User | null) => {
+    const status = await getSheetsBackendStatus(false, user);
+
     if (user) {
+      if (status.mode === 'service_account') {
+        try {
+          const idToken = await user.getIdToken();
+          if (onAuthSuccess) onAuthSuccess(user, idToken);
+          return;
+        } catch {
+          if (onAuthFailure) onAuthFailure(user);
+          return;
+        }
+      }
+
       if (cachedAccessToken) {
         if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
       } else if (!isSigningIn) {
@@ -57,8 +150,16 @@ export const googleSignIn = async (options?: {
 } | null> => {
   try {
     isSigningIn = true;
-    const provider = buildProvider(options);
+    const status = await getSheetsBackendStatus();
+    const provider = buildProvider(status.mode, options);
     const result = await signInWithPopup(auth, provider);
+
+    if (status.mode === 'service_account') {
+      const idToken = await result.user.getIdToken();
+      await getSheetsBackendStatus(true, result.user);
+      return { user: result.user, accessToken: idToken };
+    }
+
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('ไม่ได้รับสิทธิ์เข้าถึง Google Sheets กรุณาอนุญาตสิทธิ์และลองใหม่อีกครั้ง');
@@ -71,7 +172,16 @@ export const googleSignIn = async (options?: {
   }
 };
 
-export const getAccessToken = async (): Promise<string | null> => {
+export const getAccessToken = async (forceRefresh = false): Promise<string | null> => {
+  const status = await getSheetsBackendStatus();
+  if (status.mode === 'service_account') {
+    if (!auth.currentUser) return null;
+    try {
+      return await auth.currentUser.getIdToken(forceRefresh);
+    } catch {
+      return null;
+    }
+  }
   return cachedAccessToken;
 };
 

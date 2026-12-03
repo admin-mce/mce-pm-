@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Building2,
@@ -11,7 +11,14 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { getAccessToken, googleSignIn, initAuth, logout } from './services/auth';
+import {
+  getAccessToken,
+  getSheetsBackendStatus,
+  googleSignIn,
+  initAuth,
+  logout,
+  SheetsBackendStatus,
+} from './services/auth';
 import {
   fetchSpreadsheetMeta,
   loadAllPMData,
@@ -53,6 +60,8 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<SheetsBackendStatus | null>(null);
+  const didAutoRestoreRef = useRef(false);
 
   const [spreadsheetMeta, setSpreadsheetMeta] = useState<SpreadsheetMeta | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -179,11 +188,15 @@ export default function App() {
   useEffect(() => {
     // Capture ?sheetId=... immediately even before login completes
     getPreferredSpreadsheetId();
+    void getSheetsBackendStatus().then((status) => setBackendStatus(status));
+
     const unsubscribe = initAuth(
       async (authedUser) => {
         setUser(authedUser);
         setNeedsAuth(false);
         setAuthReady(true);
+        const status = await getSheetsBackendStatus(false, authedUser);
+        setBackendStatus(status);
       },
       (firebaseUser) => {
         setUser(firebaseUser);
@@ -194,6 +207,20 @@ export default function App() {
     return () => unsubscribe();
   }, [getPreferredSpreadsheetId]);
 
+  // Automatically restore connected Google Sheet when a persistent session is restored on startup
+  useEffect(() => {
+    if (
+      authReady &&
+      !needsAuth &&
+      user &&
+      !spreadsheetMeta &&
+      !didAutoRestoreRef.current
+    ) {
+      didAutoRestoreRef.current = true;
+      void tryRestoreLastSpreadsheet();
+    }
+  }, [authReady, needsAuth, user, spreadsheetMeta, tryRestoreLastSpreadsheet]);
+
   const handleLogin = async (forceSelectAccount = false) => {
     setIsLoggingIn(true);
     setAuthError(null);
@@ -203,8 +230,11 @@ export default function App() {
         forceSelectAccount,
       });
       if (res) {
+        didAutoRestoreRef.current = true;
         setUser(res.user);
         setNeedsAuth(false);
+        const status = await getSheetsBackendStatus(true, res.user);
+        setBackendStatus(status);
         await tryRestoreLastSpreadsheet();
       }
     } catch (err) {
@@ -218,6 +248,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await logout();
+    didAutoRestoreRef.current = false;
     setUser(null);
     setNeedsAuth(true);
     setSpreadsheetMeta(null);
@@ -315,6 +346,7 @@ export default function App() {
         isLoggingIn={isLoggingIn}
         rememberedEmail={user?.email ?? null}
         errorMessage={authError}
+        isServiceAccountMode={backendStatus?.mode === 'service_account'}
       />
     );
   }
@@ -345,6 +377,7 @@ export default function App() {
           userName={user?.displayName ?? ''}
           initialSpreadsheetInput={formattedInitialUrl}
           initialError={restoreError}
+          backendStatus={backendStatus}
           onSpreadsheetReady={handleSpreadsheetReady}
           onRequestConfirmation={setConfirmationRequest}
           onLogout={handleLogout}
@@ -629,6 +662,7 @@ export default function App() {
               checklists={checklists}
               users={users}
               access={userAccess}
+              backendStatus={backendStatus}
               isRefreshing={isLoadingData}
               onRefresh={handleRefreshClick}
               onSwitchSpreadsheet={handleSwitchSpreadsheet}

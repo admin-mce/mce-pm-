@@ -16,11 +16,14 @@ import {
   SheetsAuthError,
 } from '../services/sheetsApi';
 
+import { SheetsBackendStatus } from '../services/auth';
+
 interface SheetSetupScreenProps {
   userEmail: string;
   userName: string;
   initialSpreadsheetInput?: string;
   initialError?: string | null;
+  backendStatus?: SheetsBackendStatus | null;
   onSpreadsheetReady: (meta: SpreadsheetMeta) => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
   onLogout: () => void;
@@ -31,6 +34,7 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
   userName,
   initialSpreadsheetInput = '',
   initialError = null,
+  backendStatus = null,
   onSpreadsheetReady,
   onRequestConfirmation,
   onLogout,
@@ -327,10 +331,21 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
 
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-600 space-y-1.5 leading-relaxed">
                 <div className="font-semibold text-slate-800">หมายเหตุการเชื่อมต่อไฟล์เดิม:</div>
-                <p>
-                  • ต้องให้เจ้าของไฟล์กด <strong>Share (แชร์)</strong> สิทธิ์ <strong>Editor</strong>{' '}
-                  ให้กับอีเมล <code className="font-mono">{userEmail}</code> ก่อน
-                </p>
+                {backendStatus?.mode === 'service_account' && backendStatus.serviceAccountEmail ? (
+                  <p>
+                    • โหมด <strong>Service Account (ล็อกอินครั้งเดียวถาวร)</strong>: ต้องให้เจ้าของไฟล์กด{' '}
+                    <strong>Share (แชร์)</strong> สิทธิ์ <strong>Editor</strong> ให้กับอีเมลบอท{' '}
+                    <code className="font-mono text-blue-700 break-all">
+                      {backendStatus.serviceAccountEmail}
+                    </code>{' '}
+                    ก่อน
+                  </p>
+                ) : (
+                  <p>
+                    • ต้องให้เจ้าของไฟล์กด <strong>Share (แชร์)</strong> สิทธิ์ <strong>Editor</strong>{' '}
+                    ให้กับอีเมล <code className="font-mono">{userEmail}</code> ก่อน
+                  </p>
+                )}
                 <p>
                   • ระบบจะตรวจสอบแท็บจริงภายในไฟล์ (<code className="font-mono">Customers</code>,{' '}
                   <code className="font-mono">Machines</code>, <code className="font-mono">PM_Logs</code>,{' '}

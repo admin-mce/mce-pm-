@@ -7,6 +7,7 @@ interface AuthLandingViewProps {
   isLoggingIn: boolean;
   rememberedEmail?: string | null;
   errorMessage?: string | null;
+  isServiceAccountMode?: boolean;
 }
 
 export const AuthLandingView: React.FC<AuthLandingViewProps> = ({
@@ -14,6 +15,7 @@ export const AuthLandingView: React.FC<AuthLandingViewProps> = ({
   isLoggingIn,
   rememberedEmail,
   errorMessage,
+  isServiceAccountMode = false,
 }) => {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
@@ -84,7 +86,9 @@ export const AuthLandingView: React.FC<AuthLandingViewProps> = ({
                 </button>
               ) : (
                 <span className="text-xs text-slate-500">
-                  เข้าสู่ระบบด้วยบัญชี Google เพื่อเชื่อมต่อหรือสร้างไฟล์ Google Sheets ของคุณ
+                  {isServiceAccountMode
+                    ? 'ล็อกอินครั้งเดียวใช้งานได้ตลอด หลังบ้านเชื่อมต่อ Google Sheets ให้อัตโนมัติ'
+                    : 'เข้าสู่ระบบด้วยบัญชี Google เพื่อเชื่อมต่อหรือสร้างไฟล์ Google Sheets ของคุณ'}
                 </span>
               )}
             </div>
