@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  BarChart3,
   Building2,
   ClipboardCheck,
   Cog,
@@ -37,6 +38,7 @@ import {
 import { AuthLandingView } from './components/AuthLandingView';
 import { SheetSetupScreen } from './components/SheetSetupScreen';
 import { DashboardView } from './components/DashboardView';
+import { ReportsView } from './components/ReportsView';
 import { PMFormView } from './components/PMFormView';
 import { MachinesView } from './components/MachinesView';
 import { CustomersAndSettingsView } from './components/CustomersAndSettingsView';
@@ -49,7 +51,7 @@ import {
   resolveUserAccess,
 } from './utils/access';
 
-type AppTab = 'dashboard' | 'pm-form' | 'machines' | 'customers';
+type AppTab = 'dashboard' | 'reports' | 'pm-form' | 'machines' | 'customers';
 
 const LAST_SPREADSHEET_STORAGE_KEY = 'pm_machine_flow_spreadsheet_id';
 const DEFAULT_COMPANY_SPREADSHEET_ID = '1bbXV2pr2woOwKzlUFLRDzClOGZBBNQ5UHoroq-uMiFE';
@@ -394,6 +396,9 @@ export default function App() {
     );
   }
 
+  const effectiveTab: AppTab =
+    !userAccess.isAdmin && activeTab === 'reports' ? 'dashboard' : activeTab;
+
   const navItems: Array<{ id: AppTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
     {
       id: 'dashboard',
@@ -401,6 +406,16 @@ export default function App() {
       shortLabel: 'ภาพรวม',
       icon: <LayoutDashboard className="w-5 h-5" />,
     },
+    ...(userAccess.isAdmin
+      ? [
+          {
+            id: 'reports' as AppTab,
+            label: 'รายงานผู้บริหาร',
+            shortLabel: 'รายงาน',
+            icon: <BarChart3 className="w-5 h-5" />,
+          },
+        ]
+      : []),
     {
       id: 'pm-form',
       label: 'บันทึกตรวจ PM',
@@ -423,6 +438,7 @@ export default function App() {
 
   const pageTitles: Record<AppTab, string> = {
     dashboard: 'ภาพรวมการบำรุงรักษาเครื่องจักร',
+    reports: 'รายงานผู้บริหารและวิเคราะห์งานบริการ PM',
     'pm-form': editingLog ? `แก้ไขใบงาน PM · ${editingLog.LogID}` : 'บันทึกผลตรวจเช็ก PM หน้างาน',
     machines: 'ทะเบียนเครื่องจักรและกำหนดการ PM',
     customers: userAccess.isAdmin
@@ -454,7 +470,7 @@ export default function App() {
 
         <nav className="flex-1 p-3 space-y-1">
           {navItems.map((item) => {
-            const active = activeTab === item.id;
+            const active = effectiveTab === item.id;
             return (
               <button
                 key={item.id}
@@ -532,7 +548,7 @@ export default function App() {
         <header className="sticky top-0 z-20 h-12 lg:h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 lg:px-8 flex items-center justify-between gap-4 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <h1 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
-              {pageTitles[activeTab]}
+              {pageTitles[effectiveTab]}
             </h1>
           </div>
 
@@ -548,7 +564,7 @@ export default function App() {
               <span className="hidden sm:inline">ซิงก์ข้อมูล</span>
             </button>
 
-            {activeTab !== 'pm-form' && (
+            {effectiveTab !== 'pm-form' && (
               <button
                 type="button"
                 onClick={() => {
@@ -611,7 +627,7 @@ export default function App() {
             </div>
           )}
 
-          {activeTab === 'dashboard' && (
+          {effectiveTab === 'dashboard' && (
             <DashboardView
               customers={customers}
               machines={machines}
@@ -625,7 +641,18 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'pm-form' && (
+          {userAccess.isAdmin && effectiveTab === 'reports' && (
+            <ReportsView
+              customers={customers}
+              machines={machines}
+              logs={logs}
+              users={users}
+              onViewLog={setSelectedLog}
+              onStartPMForMachine={handleStartPMForMachine}
+            />
+          )}
+
+          {effectiveTab === 'pm-form' && (
             <PMFormView
               meta={spreadsheetMeta}
               customers={customers}
@@ -653,7 +680,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'machines' && (
+          {effectiveTab === 'machines' && (
             <MachinesView
               meta={spreadsheetMeta}
               customers={customers}
@@ -670,7 +697,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'customers' && (
+          {effectiveTab === 'customers' && (
             <CustomersAndSettingsView
               meta={spreadsheetMeta}
               customers={customers}
@@ -700,20 +727,20 @@ export default function App() {
         aria-label="เมนูหลักบนมือถือ"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 no-print"
       >
-        <div className="grid grid-cols-4 h-14">
+        <div className={`grid ${navItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4'} h-14`}>
           {navItems.map((item) => {
-            const active = activeTab === item.id;
+            const active = effectiveTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors ${
+                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 transition-colors ${
                   active ? 'text-blue-700' : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 {item.icon}
-                <span className="text-[10px] font-medium tracking-tight leading-none mt-0.5">
+                <span className="text-[10px] font-medium tracking-tight leading-none mt-0.5 whitespace-nowrap">
                   {item.shortLabel}
                 </span>
               </button>

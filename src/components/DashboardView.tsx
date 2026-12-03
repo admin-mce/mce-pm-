@@ -1,10 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
+  BarChart3,
+  Building2,
   CalendarClock,
   ClipboardCheck,
   FileText,
   Plus,
+  Search,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
@@ -19,6 +23,11 @@ import {
   PM_TEAMS,
 } from '../utils/access';
 import { diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
+import {
+  buildMonthlyPMStats,
+  buildTeamPerformanceStats,
+  computeMonthlyPlanProgress,
+} from '../utils/reportAnalytics';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
 
 interface DashboardViewProps {
@@ -30,8 +39,11 @@ interface DashboardViewProps {
   isLoading: boolean;
   onStartPMForMachine: (machineId: string) => void;
   onViewLog: (log: PMLog) => void;
-  onNavigateTab: (tab: 'dashboard' | 'pm-form' | 'machines' | 'customers') => void;
+  onNavigateTab: (tab: 'dashboard' | 'reports' | 'pm-form' | 'machines' | 'customers') => void;
 }
+
+type QueueQuickFilter = 'due_14' | 'overdue' | 'due_7' | 'problems';
+type QueueGroupMode = 'list' | 'customer';
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   customers,
@@ -45,6 +57,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateTab,
 }) => {
   const [adminTechFilter, setAdminTechFilter] = useState<string>('');
+  const [queueFilter, setQueueFilter] = useState<QueueQuickFilter>('due_14');
+  const [queueGroupMode, setQueueGroupMode] = useState<QueueGroupMode>('list');
+  const [queueSearch, setQueueSearch] = useState<string>('');
 
   const customerMap = useMemo(() => new Map(customers.map((c) => [c.CusID, c])), [customers]);
   const machineMap = useMemo(() => new Map(machines.map((m) => [m.MachineID, m])), [machines]);
@@ -78,18 +93,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const passRate =
     visibleLogs.length > 0 ? Math.round((passLogsCount / visibleLogs.length) * 100) : 100;
 
-  const dueOrOverdueMachines = visibleMachines
-    .map((m) => ({
-      machine: m,
-      diff: diffDaysFromToday(m.NextPMDate),
-    }))
-    .filter((x) => x.diff === null || x.diff <= 14 || x.machine.Status !== 'Normal')
-    .sort((a, b) => {
-      const da = a.diff ?? -9999;
-      const db = b.diff ?? -9999;
-      return da - db;
-    });
-
   const overdueCount = visibleMachines.filter((m) => {
     const d = diffDaysFromToday(m.NextPMDate);
     return d !== null && d < 0;
@@ -99,6 +102,87 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const d = diffDaysFromToday(m.NextPMDate);
     return d !== null && d >= 0 && d <= 14;
   }).length;
+
+  const attentionCount = visibleMachines.filter((m) => m.Status === 'Attention').length;
+  const breakdownCount = visibleMachines.filter((m) => m.Status === 'Breakdown').length;
+  const problemTotalCount = attentionCount + breakdownCount;
+
+  // Admin-only analytics
+  const monthlyProgress = useMemo(
+    () => (access.isAdmin ? computeMonthlyPlanProgress(visibleMachines, visibleLogs) : null),
+    [access.isAdmin, visibleMachines, visibleLogs]
+  );
+  const sixMonthStats = useMemo(
+    () => (access.isAdmin ? buildMonthlyPMStats(visibleLogs, 6) : []),
+    [access.isAdmin, visibleLogs]
+  );
+  const teamStats = useMemo(
+    () => (access.isAdmin ? buildTeamPerformanceStats(machines, logs, users) : []),
+    [access.isAdmin, machines, logs, users]
+  );
+  const maxMonthlyCount = Math.max(1, ...sixMonthStats.map((m) => m.total));
+
+  const dueOrOverdueMachines = useMemo(() => {
+    const q = access.isAdmin ? queueSearch.trim().toLowerCase() : '';
+    const activeFilter: QueueQuickFilter = access.isAdmin ? queueFilter : 'due_14';
+
+    return visibleMachines
+      .map((m) => ({
+        machine: m,
+        diff: diffDaysFromToday(m.NextPMDate),
+        customer: customerMap.get(m.CusID),
+      }))
+      .filter(({ machine, diff, customer }) => {
+        if (q) {
+          const hay = [
+            machine.MachineID,
+            machine.MachineName,
+            machine.Model,
+            machine.SerialNo,
+            machine.Location,
+            customer?.CusName ?? '',
+            machine.CusID,
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+
+        if (activeFilter === 'overdue') {
+          return diff !== null && diff < 0;
+        }
+        if (activeFilter === 'due_7') {
+          return diff !== null && diff <= 7;
+        }
+        if (activeFilter === 'problems') {
+          return machine.Status === 'Attention' || machine.Status === 'Breakdown';
+        }
+        return diff === null || diff <= 14 || machine.Status !== 'Normal';
+      })
+      .sort((a, b) => {
+        const da = a.diff ?? -9999;
+        const db = b.diff ?? -9999;
+        return da - db;
+      });
+  }, [visibleMachines, customerMap, access.isAdmin, queueFilter, queueSearch]);
+
+  const groupedByCustomer = useMemo(() => {
+    const groups = new Map<
+      string,
+      { cusId: string; cusName: string; items: typeof dueOrOverdueMachines }
+    >();
+    dueOrOverdueMachines.forEach((item) => {
+      const cusId = item.machine.CusID || 'OTHER';
+      const cusName = item.customer?.CusName || item.machine.CusID || 'ไม่ระบุลูกค้า';
+      let g = groups.get(cusId);
+      if (!g) {
+        g = { cusId, cusName, items: [] };
+        groups.set(cusId, g);
+      }
+      g.items.push(item);
+    });
+    return Array.from(groups.values());
+  }, [dueOrOverdueMachines]);
 
   if (isLoading && machines.length === 0) {
     return (
@@ -151,7 +235,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
               {access.isAdmin
-                ? 'สิทธิ์ผู้ดูแลระบบ — แสดงคิวงานเครื่องจักรและประวัติทั้งหมดในระบบ'
+                ? 'สิทธิ์ผู้ดูแลระบบ — แสดงคิวงานเครื่องจักร ประวัติ และภาพรวมผู้บริหารทั้งหมด'
                 : access.team
                 ? `สิทธิ์ช่างเทคนิค (ทีม ${access.team}) — แสดงคิวงานเครื่องจักรและประวัติของทีม ${access.team} และงานของคุณ`
                 : 'สิทธิ์ช่างเทคนิค — แสดงเฉพาะคิวงานเครื่องจักรที่ได้รับมอบหมายให้คุณ'}
@@ -160,7 +244,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {access.isAdmin && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <select
               value={adminTechFilter}
               onChange={(e) => setAdminTechFilter(e.target.value)}
@@ -188,6 +272,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </optgroup>
               <option value="__unassigned__">ยังไม่ระบุทีม / ช่าง</option>
             </select>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('reports')}
+              className="h-10 px-3.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>รายงานฉบับเต็ม</span>
+            </button>
           </div>
         )}
       </section>
@@ -237,7 +330,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
+        <button
+          type="button"
+          onClick={() => {
+            if (access.isAdmin) setQueueFilter('due_14');
+          }}
+          className={`text-left bg-white border border-slate-200 rounded-xl p-4 sm:p-5 ${
+            access.isAdmin ? 'hover:border-slate-300 transition-colors' : 'cursor-default'
+          }`}
+        >
           <div className="text-xs font-medium text-slate-500">เกินกำหนด / ใกล้ถึงรอบ</div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <span
@@ -251,7 +352,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               เกิน {overdueCount} · ใกล้ถึง {dueSoonCount}
             </span>
           </div>
-        </div>
+        </button>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="text-xs font-medium text-slate-500">ตรวจ PM เดือนนี้</div>
@@ -278,29 +379,310 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
+      {/* Admin-Only Progress & Problem Alert Row */}
+      {access.isAdmin && monthlyProgress && (
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">
+                  ความคืบหน้าแผนงาน PM ประจำเดือนนี้
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  เทียบจำนวนเครื่องที่ตรวจเสร็จแล้วในเดือนนี้กับแผนทั้งหมด (รวมงานค้างเดิม)
+                </div>
+              </div>
+              <div className="text-right font-mono tabular-nums">
+                <span className="text-lg font-bold text-blue-700">{monthlyProgress.percent}%</span>
+                <span className="text-xs text-slate-500 ml-2">
+                  ({monthlyProgress.completedMachines}/{monthlyProgress.plannedMachines} เครื่อง)
+                </span>
+              </div>
+            </div>
+            <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-700 transition-all duration-300"
+                style={{ width: `${monthlyProgress.percent}%` }}
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              setQueueFilter((prev) => (prev === 'problems' ? 'due_14' : 'problems'))
+            }
+            className={`lg:col-span-5 text-left rounded-xl border p-4 sm:p-5 flex items-center justify-between gap-4 transition-colors ${
+              queueFilter === 'problems'
+                ? 'bg-amber-50 border-amber-400'
+                : 'bg-white border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+                  problemTotalCount > 0
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-900">
+                  เครื่องต้องติดตามแก้ไข / หยุดใช้
+                </div>
+                <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                  {problemTotalCount > 0
+                    ? `รอแก้ไข ${attentionCount} เครื่อง · หยุดใช้งาน ${breakdownCount} เครื่อง`
+                    : 'เครื่องจักรทั้งหมดอยู่ในสถานะปกติ'}
+                </div>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div
+                className={`text-2xl font-bold tabular-nums ${
+                  breakdownCount > 0
+                    ? 'text-red-700'
+                    : attentionCount > 0
+                    ? 'text-amber-700'
+                    : 'text-emerald-700'
+                }`}
+              >
+                {problemTotalCount}
+              </div>
+              <div className="text-[11px] font-medium text-blue-700 whitespace-nowrap">
+                {queueFilter === 'problems' ? 'กำลังกรองแสดง' : 'กดเพื่อดูคิว'}
+              </div>
+            </div>
+          </button>
+        </section>
+      )}
+
+      {/* Admin-Only Analytics Row: 6-Month Chart + Team Comparison */}
+      {access.isAdmin && (
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+          <div className="xl:col-span-6 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  สถิติผลงาน PM 6 เดือนล่าสุด
+                </h2>
+                <div className="flex flex-wrap items-center gap-3 mt-1 text-[11px] text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block" />
+                    <span>ปกติ</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" />
+                    <span>ต้องแก้ไข</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-red-600 inline-block" />
+                    <span>หยุดใช้</span>
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('reports')}
+                className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap"
+              >
+                ดูรายละเอียดทั้งหมด →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-6 gap-2 sm:gap-3 pt-2 items-end h-44">
+              {sixMonthStats.map((m) => {
+                const totalH =
+                  m.total > 0 ? Math.max(10, Math.round((m.total / maxMonthlyCount) * 118)) : 4;
+                const passH = m.total > 0 ? Math.round((m.pass / m.total) * totalH) : 0;
+                const fixH = m.total > 0 ? Math.round((m.fix / m.total) * totalH) : 0;
+                const stopH = Math.max(0, totalH - passH - fixH);
+                return (
+                  <div key={m.monthKey} className="flex flex-col items-center gap-1.5">
+                    <div className="text-xs font-mono font-semibold text-slate-700 tabular-nums">
+                      {m.total}
+                    </div>
+                    <div
+                      className="w-full max-w-[40px] flex flex-col-reverse overflow-hidden rounded-t-md bg-slate-100"
+                      style={{ height: `${totalH}px` }}
+                      title={`${m.label}: ปกติ ${m.pass} · แก้ไข ${m.fix} · หยุด ${m.stop}`}
+                    >
+                      {passH > 0 && (
+                        <div className="w-full bg-emerald-600" style={{ height: `${passH}px` }} />
+                      )}
+                      {fixH > 0 && (
+                        <div className="w-full bg-amber-500" style={{ height: `${fixH}px` }} />
+                      )}
+                      {stopH > 0 && (
+                        <div className="w-full bg-red-600" style={{ height: `${stopH}px` }} />
+                      )}
+                    </div>
+                    <div className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                      {m.label}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="xl:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">
+                ภาพรวมคิวงานและผลงานรายทีม (กดแถวเพื่อกรอง)
+              </h2>
+              {adminTechFilter.startsWith('__team__:') && (
+                <button
+                  type="button"
+                  onClick={() => setAdminTechFilter('')}
+                  className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap"
+                >
+                  ล้างตัวกรองทีม
+                </button>
+              )}
+            </div>
+            <div className="overflow-x-auto flex-1">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="py-2.5 px-4 font-semibold">ทีม</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">เครื่องดูแล</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">เสร็จเดือนนี้</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">เกินกำหนด</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">มีปัญหา</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {teamStats.map((t) => {
+                    const filterVal =
+                      t.teamCode === 'UNASSIGNED' ? '__unassigned__' : `__team__:${t.teamCode}`;
+                    const isSelected = adminTechFilter === filterVal;
+                    return (
+                      <tr
+                        key={t.teamCode}
+                        onClick={() =>
+                          setAdminTechFilter((prev) => (prev === filterVal ? '' : filterVal))
+                        }
+                        className={`cursor-pointer transition-colors ${
+                          isSelected ? 'bg-blue-50/80' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                          {t.teamLabel}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                          {t.machineCount}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-blue-700">
+                          {t.doneThisMonth}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
+                            t.overdueCount > 0 ? 'text-red-700' : 'text-slate-400'
+                          }`}
+                        >
+                          {t.overdueCount}
+                        </td>
+                        <td
+                          className={`py-2.5 px-4 text-right font-mono tabular-nums font-semibold ${
+                            t.problemCount > 0 ? 'text-amber-700' : 'text-slate-400'
+                          }`}
+                        >
+                          {t.problemCount}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Main 2-column Workspace */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Upcoming & Overdue PM Queue */}
         <section className="xl:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <CalendarClock className="w-4 h-4 text-slate-500 shrink-0" />
-              <h2 className="text-base font-semibold text-slate-900">
-                {access.isAdmin
-                  ? 'คิวงานตรวจเช็ก PM ทั้งหมด'
-                  : access.team
-                  ? `คิวงานตรวจเช็ก PM ทีม ${access.team}`
-                  : 'คิวงานตรวจเช็ก PM ของคุณ'}
-              </h2>
+          <div className="px-5 py-4 border-b border-slate-200 space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <CalendarClock className="w-4 h-4 text-slate-500 shrink-0" />
+                <h2 className="text-base font-semibold text-slate-900">
+                  {access.isAdmin
+                    ? 'คิวงานตรวจเช็ก PM ทั้งหมด'
+                    : access.team
+                    ? `คิวงานตรวจเช็ก PM ทีม ${access.team}`
+                    : 'คิวงานตรวจเช็ก PM ของคุณ'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('machines')}
+                className="text-xs font-medium text-blue-700 hover:text-blue-800 inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <span>ดูเครื่องจักร</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('machines')}
-              className="text-xs font-medium text-blue-700 hover:text-blue-800 inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <span>ดูเครื่องจักร</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+
+            {access.isAdmin && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  {(
+                    [
+                      { id: 'due_14', label: 'เร่งด่วน 14 วัน' },
+                      { id: 'overdue', label: 'เกินกำหนด' },
+                      { id: 'due_7', label: 'ภายใน 7 วัน' },
+                      { id: 'problems', label: 'มีปัญหา' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setQueueFilter(opt.id)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                        queueFilter === opt.id
+                          ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1 sm:w-44">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={queueSearch}
+                      onChange={(e) => setQueueSearch(e.target.value)}
+                      placeholder="ค้นหาเครื่อง / ลูกค้า..."
+                      className="w-full h-8 pl-8 pr-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQueueGroupMode((prev) => (prev === 'list' ? 'customer' : 'list'))
+                    }
+                    title="สลับการจัดกลุ่มคิวงานตามบริษัทลูกค้า"
+                    className={`h-8 px-2.5 text-xs font-medium border rounded-lg inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                      queueGroupMode === 'customer'
+                        ? 'bg-blue-50 border-blue-300 text-blue-700'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>{queueGroupMode === 'customer' ? 'จัดกลุ่มลูกค้า' : 'เรียงตามวัน'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {visibleMachines.length === 0 ? (
@@ -326,16 +708,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ) : dueOrOverdueMachines.length === 0 ? (
             <div className="p-8 text-center space-y-2">
               <p className="text-sm font-medium text-emerald-700">
-                เครื่องจักรในความดูแลทั้งหมดอยู่ในรอบปกติ ยังไม่มีรายการเร่งด่วนภายใน 14 วัน
+                {access.isAdmin && (queueFilter !== 'due_14' || queueSearch.trim())
+                  ? 'ไม่พบเครื่องจักรที่ตรงกับตัวกรองในขณะนี้'
+                  : 'เครื่องจักรในความดูแลทั้งหมดอยู่ในรอบปกติ ยังไม่มีรายการเร่งด่วนภายใน 14 วัน'}
               </p>
               <p className="text-xs text-slate-500">
                 คุณยังสามารถกดบันทึกการตรวจเช็ก PM นอกรอบได้ทุกเมื่อ
               </p>
             </div>
+          ) : access.isAdmin && queueGroupMode === 'customer' ? (
+            <div className="divide-y divide-slate-200">
+              {groupedByCustomer.map((group) => (
+                <div key={group.cusId} className="bg-white">
+                  <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-900">
+                      {group.cusId} · {group.cusName}
+                    </span>
+                    <span className="font-mono text-slate-600 tabular-nums">
+                      {group.items.length} เครื่อง
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-200">
+                    {group.items.map(({ machine }) => (
+                      <div
+                        key={machine.MachineID + machine.rowNumber}
+                        className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
+                              {machine.MachineID}
+                            </span>
+                            <span className="text-slate-300">·</span>
+                            <span className="text-sm font-semibold text-slate-900">
+                              {machine.MachineName}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span>{machine.Location || '—'}</span>
+                            <span className="text-slate-300">·</span>
+                            <span>{formatAssignedTargetLabel(machine.AssignedTech, users)}</span>
+                            <span className="text-slate-300">·</span>
+                            <DueStateText nextPMDate={machine.NextPMDate} />
+                            <span className="text-slate-300">·</span>
+                            <MachineStatusText status={machine.Status} />
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onStartPMForMachine(machine.MachineID)}
+                          className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+                        >
+                          <ClipboardCheck className="w-4 h-4" />
+                          <span>เริ่มตรวจ PM</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             <div className="divide-y divide-slate-200">
-              {dueOrOverdueMachines.map(({ machine }) => {
-                const customer = customerMap.get(machine.CusID);
+              {dueOrOverdueMachines.map(({ machine, customer }) => {
                 return (
                   <div
                     key={machine.MachineID + machine.rowNumber}
