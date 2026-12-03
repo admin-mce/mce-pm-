@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   ListChecks,
+  LogOut,
   Phone,
   Plus,
   RefreshCw,
@@ -48,6 +49,7 @@ interface CustomersAndSettingsViewProps {
   isRefreshing: boolean;
   onRefresh: () => Promise<void>;
   onSwitchSpreadsheet: () => void;
+  onLogout?: () => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
   onDataUpdated: () => Promise<void>;
   onMetaUpdated: (newMeta: SpreadsheetMeta) => Promise<void>;
@@ -63,6 +65,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
   isRefreshing,
   onRefresh,
   onSwitchSpreadsheet,
+  onLogout,
   onRequestConfirmation,
   onDataUpdated,
   onMetaUpdated,
@@ -412,6 +415,39 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
 
   return (
     <div className="space-y-5 pb-20 lg:pb-6">
+      {/* Mobile / Tablet Active Account Card (since left sidebar is hidden below lg) */}
+      {onLogout && (
+        <div className="lg:hidden bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-sm font-semibold text-slate-900 truncate">
+              {access.displayName}
+            </div>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 truncate">
+              {access.isAdmin ? (
+                <ShieldCheck className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              )}
+              <span className="truncate">
+                {access.roleLabel}
+                {access.team ? ` · ทีม ${access.team}` : ''}
+              </span>
+            </div>
+            {access.loginEmail && (
+              <div className="text-xs font-mono text-slate-500 truncate">{access.loginEmail}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="min-h-[42px] px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>ออกจากระบบ</span>
+          </button>
+        </div>
+      )}
+
       {/* Sub-navigation */}
       <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-full sm:w-fit overflow-x-auto">
         <button

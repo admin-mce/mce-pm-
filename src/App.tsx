@@ -562,6 +562,17 @@ export default function App() {
                 <span>บันทึก PM</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title={`ออกจากระบบ (${user?.email ?? ''})`}
+              aria-label="ออกจากระบบ"
+              className="lg:hidden min-h-[36px] min-w-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-red-700 bg-white border border-slate-300 hover:border-red-300 hover:bg-red-50 rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">ออกจากระบบ</span>
+            </button>
           </div>
         </header>
 
@@ -670,6 +681,7 @@ export default function App() {
               isRefreshing={isLoadingData}
               onRefresh={handleRefreshClick}
               onSwitchSpreadsheet={handleSwitchSpreadsheet}
+              onLogout={handleLogout}
               onRequestConfirmation={setConfirmationRequest}
               onDataUpdated={async () => {
                 await refreshAllData(spreadsheetMeta);
