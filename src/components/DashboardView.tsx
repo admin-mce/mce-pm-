@@ -7,13 +7,15 @@ import {
   CalendarClock,
   ClipboardCheck,
   FileText,
+  FileWarning,
   Plus,
   Search,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { Customer, Machine, PMLog, TechUser, UserAccessContext } from '../types/pm';
+import { Customer, JobReport, Machine, PMLog, TechUser, UserAccessContext } from '../types/pm';
 import {
+  doesJobReportBelongToUser,
   doesLogBelongToUser,
   doesLogMatchAdminFilter,
   doesMachineBelongToUser,
@@ -34,12 +36,16 @@ interface DashboardViewProps {
   customers: Customer[];
   machines: Machine[];
   logs: PMLog[];
+  jobReports: JobReport[];
   users: TechUser[];
   access: UserAccessContext;
   isLoading: boolean;
   onStartPMForMachine: (machineId: string) => void;
   onViewLog: (log: PMLog) => void;
-  onNavigateTab: (tab: 'dashboard' | 'reports' | 'pm-form' | 'machines' | 'customers') => void;
+  onViewJobReport: (report: JobReport) => void;
+  onNavigateTab: (
+    tab: 'dashboard' | 'reports' | 'pm-form' | 'job-report' | 'machines' | 'customers'
+  ) => void;
 }
 
 type QueueQuickFilter = 'due_14' | 'overdue' | 'due_7' | 'problems';
@@ -49,11 +55,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   customers,
   machines,
   logs,
+  jobReports,
   users,
   access,
   isLoading,
   onStartPMForMachine,
   onViewLog,
+  onViewJobReport,
   onNavigateTab,
 }) => {
   const [adminTechFilter, setAdminTechFilter] = useState<string>('');
@@ -87,8 +95,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return logs.filter((l) => doesLogBelongToUser(l, access, visibleMachineIds, users));
   }, [logs, users, access, adminTechFilter, visibleMachineIds]);
 
+  const visibleJobReports = useMemo(() => {
+    if (access.isAdmin) {
+      if (!adminTechFilter) return jobReports;
+      return jobReports.filter((r) => {
+        if (r.MachineID && visibleMachineIds.has(r.MachineID)) return true;
+        if (adminTechFilter === '__unassigned__') return !r.Technician.trim();
+        return (
+          r.Technician.trim().toLowerCase() === adminTechFilter.trim().toLowerCase() ||
+          r.Technician.toLowerCase().includes(adminTechFilter.replace('__team__:', '').toLowerCase())
+        );
+      });
+    }
+    return jobReports.filter((r) =>
+      doesJobReportBelongToUser(r, access, visibleMachineIds, users)
+    );
+  }, [jobReports, access, adminTechFilter, visibleMachineIds, users]);
+
   const currentMonthPrefix = getTodayISO().slice(0, 7);
   const logsThisMonth = visibleLogs.filter((l) => l.PMDate.startsWith(currentMonthPrefix));
+  const jobReportsThisMonth = visibleJobReports.filter((r) =>
+    (r.ServiceDate || r.NotifyDate).startsWith(currentMonthPrefix)
+  );
+  const emergencyThisMonth = jobReportsThisMonth.filter(
+    (r) => r.ReportType === 'EMERGENCY'
+  ).length;
+  const inContractThisMonth = jobReportsThisMonth.filter(
+    (r) => r.ContractStatus === 'IN_CONTRACT'
+  ).length;
+  const outContractThisMonth = jobReportsThisMonth.length - inContractThisMonth;
   const passLogsCount = visibleLogs.filter((l) => l.OverallResult === 'PASS').length;
   const passRate =
     visibleLogs.length > 0 ? Math.round((passLogsCount / visibleLogs.length) * 100) : 100;
@@ -243,46 +278,57 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {access.isAdmin && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <select
-              value={adminTechFilter}
-              onChange={(e) => setAdminTechFilter(e.target.value)}
-              aria-label="กรองคิวงานตามทีมหรือช่างเทคนิค"
-              className="h-10 px-3 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-            >
-              <option value="">ดูงานทั้งหมด ({machines.length} เครื่อง)</option>
-              <optgroup label="กรองตามทีม">
-                {PM_TEAMS.map((teamCode) => (
-                  <option key={teamCode} value={`__team__:${teamCode}`}>
-                    คิวของ: ทีม {teamCode}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="กรองตามรายชื่อช่าง">
-                {users.map((u) => {
-                  const teamCode = normalizeTeamCode(u.Team);
-                  return (
-                    <option key={u.UserID + u.rowNumber} value={u.users}>
-                      คิวของ: {u.users}
-                      {teamCode ? ` (และทีม ${teamCode})` : ''}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {access.isAdmin && (
+            <>
+              <select
+                value={adminTechFilter}
+                onChange={(e) => setAdminTechFilter(e.target.value)}
+                aria-label="กรองคิวงานตามทีมหรือช่างเทคนิค"
+                className="h-10 px-3 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                <option value="">ดูงานทั้งหมด ({machines.length} เครื่อง)</option>
+                <optgroup label="กรองตามทีม">
+                  {PM_TEAMS.map((teamCode) => (
+                    <option key={teamCode} value={`__team__:${teamCode}`}>
+                      คิวของ: ทีม {teamCode}
                     </option>
-                  );
-                })}
-              </optgroup>
-              <option value="__unassigned__">ยังไม่ระบุทีม / ช่าง</option>
-            </select>
+                  ))}
+                </optgroup>
+                <optgroup label="กรองตามรายชื่อช่าง">
+                  {users.map((u) => {
+                    const teamCode = normalizeTeamCode(u.Team);
+                    return (
+                      <option key={u.UserID + u.rowNumber} value={u.users}>
+                        คิวของ: {u.users}
+                        {teamCode ? ` (และทีม ${teamCode})` : ''}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+                <option value="__unassigned__">ยังไม่ระบุทีม / ช่าง</option>
+              </select>
 
-            <button
-              type="button"
-              onClick={() => onNavigateTab('reports')}
-              className="h-10 px-3.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <BarChart3 className="w-4 h-4" />
-              <span>รายงานฉบับเต็ม</span>
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={() => onNavigateTab('reports')}
+                className="h-10 px-3.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <BarChart3 className="w-4 h-4" />
+                <span>รายงานฉบับเต็ม</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('job-report')}
+            className="h-10 px-3.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <FileWarning className="w-4 h-4" />
+            <span>แจ้งซ่อม / Job Report</span>
+          </button>
+        </div>
       </section>
 
       {/* Setup guidance if email not mapped yet */}
@@ -379,23 +425,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* Admin-Only Progress & Problem Alert Row */}
+      {/* Admin-Only Progress, Problem Alert & Monthly Job Report Row */}
       {access.isAdmin && monthlyProgress && (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-semibold text-slate-900">
                   ความคืบหน้าแผนงาน PM ประจำเดือนนี้
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5">
-                  เทียบจำนวนเครื่องที่ตรวจเสร็จแล้วในเดือนนี้กับแผนทั้งหมด (รวมงานค้างเดิม)
+                  เทียบกับแผนทั้งหมดในเดือนนี้
                 </div>
               </div>
               <div className="text-right font-mono tabular-nums">
                 <span className="text-lg font-bold text-blue-700">{monthlyProgress.percent}%</span>
-                <span className="text-xs text-slate-500 ml-2">
-                  ({monthlyProgress.completedMachines}/{monthlyProgress.plannedMachines} เครื่อง)
+                <span className="text-xs text-slate-500 ml-1.5">
+                  ({monthlyProgress.completedMachines}/{monthlyProgress.plannedMachines})
                 </span>
               </div>
             </div>
@@ -412,7 +458,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             onClick={() =>
               setQueueFilter((prev) => (prev === 'problems' ? 'due_14' : 'problems'))
             }
-            className={`lg:col-span-5 text-left rounded-xl border p-4 sm:p-5 flex items-center justify-between gap-4 transition-colors ${
+            className={`lg:col-span-4 text-left rounded-xl border p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors ${
               queueFilter === 'problems'
                 ? 'bg-amber-50 border-amber-400'
                 : 'bg-white border-slate-200 hover:border-slate-300'
@@ -430,12 +476,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-slate-900">
-                  เครื่องต้องติดตามแก้ไข / หยุดใช้
+                  เครื่องต้องแก้ไข / หยุดใช้
                 </div>
                 <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
                   {problemTotalCount > 0
-                    ? `รอแก้ไข ${attentionCount} เครื่อง · หยุดใช้งาน ${breakdownCount} เครื่อง`
-                    : 'เครื่องจักรทั้งหมดอยู่ในสถานะปกติ'}
+                    ? `รอแก้ไข ${attentionCount} · หยุดใช้ ${breakdownCount}`
+                    : 'เครื่องจักรทั้งหมดปกติ'}
                 </div>
               </div>
             </div>
@@ -452,8 +498,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {problemTotalCount}
               </div>
               <div className="text-[11px] font-medium text-blue-700 whitespace-nowrap">
-                {queueFilter === 'problems' ? 'กำลังกรองแสดง' : 'กดเพื่อดูคิว'}
+                {queueFilter === 'problems' ? 'กำลังกรอง' : 'กดดูคิว'}
               </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('job-report')}
+            className="lg:col-span-3 text-left rounded-xl border border-slate-200 bg-white hover:border-slate-300 p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-slate-500">งานแจ้งซ่อม (Job) เดือนนี้</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span
+                  className={`text-2xl font-bold tabular-nums ${
+                    emergencyThisMonth > 0 ? 'text-red-700' : 'text-slate-900'
+                  }`}
+                >
+                  {jobReportsThisMonth.length}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  ฉุกเฉิน {emergencyThisMonth}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums truncate">
+                ในสัญญา {inContractThisMonth} · นอกสัญญา {outContractThisMonth}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-red-50 text-red-700 flex items-center justify-center shrink-0">
+              <FileWarning className="w-4 h-4" />
             </div>
           </button>
         </section>
@@ -831,79 +905,158 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </section>
 
-        {/* Recent PM Logs */}
-        <section className="xl:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <FileText className="w-4 h-4 text-slate-500 shrink-0" />
-              <h2 className="text-base font-semibold text-slate-900">
-                {access.isAdmin
-                  ? 'ประวัติบันทึก PM ล่าสุด'
-                  : access.team
-                  ? `ประวัติ PM ทีม ${access.team} ล่าสุด`
-                  : 'ประวัติ PM ของคุณล่าสุด'}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('pm-form')}
-              className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap"
-            >
-              + บันทึกใหม่
-            </button>
-          </div>
-
-          {visibleLogs.length === 0 ? (
-            <div className="p-8 text-center space-y-3">
-              <p className="text-sm text-slate-600">ยังไม่มีประวัติการตรวจเช็ก PM</p>
+        {/* Right Column: Recent Job Reports + Recent PM Logs */}
+        <div className="xl:col-span-5 space-y-6">
+          {/* Recent Emergency / Job Reports */}
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <FileWarning className="w-4 h-4 text-red-700 shrink-0" />
+                <h2 className="text-base font-semibold text-slate-900">
+                  งานแจ้งซ่อม (Job Report) ล่าสุด
+                </h2>
+              </div>
               <button
                 type="button"
-                onClick={() => onNavigateTab('pm-form')}
-                className="min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-2"
+                onClick={() => onNavigateTab('job-report')}
+                className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap"
               >
-                <ClipboardCheck className="w-4 h-4" />
-                <span>บันทึกใบงาน PM แรก</span>
+                + แจ้งซ่อม
               </button>
             </div>
-          ) : (
-            <div className="divide-y divide-slate-200">
-              {visibleLogs.slice(0, 8).map((log) => {
-                const machine = machineMap.get(log.MachineID);
-                const customer = customerMap.get(log.CusID);
-                return (
+
+            {visibleJobReports.length === 0 ? (
+              <div className="p-6 text-center space-y-2.5">
+                <p className="text-xs sm:text-sm text-slate-600">
+                  ยังไม่มีใบงานแจ้งซ่อมฉุกเฉิน / Job Report
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('job-report')}
+                  className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg inline-flex items-center gap-1.5"
+                >
+                  <FileWarning className="w-3.5 h-3.5" />
+                  <span>สร้างใบ Job Report</span>
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {visibleJobReports.slice(0, 5).map((r) => (
                   <button
-                    key={log.LogID + log.rowNumber}
+                    key={r.ReportID + r.rowNumber}
                     type="button"
-                    onClick={() => onViewLog(log)}
-                    className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 min-h-[60px]"
+                    onClick={() => onViewJobReport(r)}
+                    className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 transition-colors flex items-start justify-between gap-3"
                   >
                     <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="font-mono font-semibold text-slate-700 tabular-nums">
-                          {log.LogID}
+                          {r.ReportID}
+                        </span>
+                        <span className="text-slate-300">·</span>
+                        <span
+                          className={`font-semibold ${
+                            r.ReportType === 'EMERGENCY' ? 'text-red-700' : 'text-blue-700'
+                          }`}
+                        >
+                          {r.ReportType === 'EMERGENCY' ? 'EMERGENCY' : 'JOB'}
                         </span>
                         <span className="text-slate-300">·</span>
                         <span className="text-slate-500 tabular-nums">
-                          {formatThaiDate(log.PMDate)}
+                          {formatThaiDate(r.NotifyDate)}
                         </span>
                       </div>
                       <div className="text-sm font-medium text-slate-900 truncate">
-                        {machine ? `${machine.MachineID} · ${machine.MachineName}` : log.MachineID}
+                        {r.CustomerName}
+                        {r.Model ? ` · ${r.Model}` : ''}
                       </div>
                       <div className="text-xs text-slate-500 truncate">
-                        {customer ? customer.CusName : log.CusID} · ผู้ตรวจ:{' '}
-                        {log.Technician ? formatAssignedTargetLabel(log.Technician, users) : '—'}
+                        {r.ReportedProblem || '—'}
                       </div>
                     </div>
-                    <div className="shrink-0">
-                      <OverallResultText result={log.OverallResult} />
-                    </div>
+                    <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap shrink-0 mt-0.5">
+                      {r.ContractStatus === 'IN_CONTRACT' ? 'ในสัญญา' : 'นอกสัญญา'}
+                    </span>
                   </button>
-                );
-              })}
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Recent PM Logs */}
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <FileText className="w-4 h-4 text-slate-500 shrink-0" />
+                <h2 className="text-base font-semibold text-slate-900">
+                  {access.isAdmin
+                    ? 'ประวัติบันทึก PM ล่าสุด'
+                    : access.team
+                    ? `ประวัติ PM ทีม ${access.team} ล่าสุด`
+                    : 'ประวัติ PM ของคุณล่าสุด'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('pm-form')}
+                className="text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap"
+              >
+                + บันทึกใหม่
+              </button>
             </div>
-          )}
-        </section>
+
+            {visibleLogs.length === 0 ? (
+              <div className="p-8 text-center space-y-3">
+                <p className="text-sm text-slate-600">ยังไม่มีประวัติการตรวจเช็ก PM</p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('pm-form')}
+                  className="min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-2"
+                >
+                  <ClipboardCheck className="w-4 h-4" />
+                  <span>บันทึกใบงาน PM แรก</span>
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {visibleLogs.slice(0, 6).map((log) => {
+                  const machine = machineMap.get(log.MachineID);
+                  const customer = customerMap.get(log.CusID);
+                  return (
+                    <button
+                      key={log.LogID + log.rowNumber}
+                      type="button"
+                      onClick={() => onViewLog(log)}
+                      className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 min-h-[60px]"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                            {log.LogID}
+                          </span>
+                          <span className="text-slate-300">·</span>
+                          <span className="text-slate-500 tabular-nums">
+                            {formatThaiDate(log.PMDate)}
+                          </span>
+                        </div>
+                        <div className="text-sm font-medium text-slate-900 truncate">
+                          {machine ? `${machine.MachineID} · ${machine.MachineName}` : log.MachineID}
+                        </div>
+                        <div className="text-xs text-slate-500 truncate">
+                          {customer ? customer.CusName : log.CusID} · ผู้ตรวจ:{' '}
+                          {log.Technician ? formatAssignedTargetLabel(log.Technician, users) : '—'}
+                        </div>
+                      </div>
+                      <div className="shrink-0">
+                        <OverallResultText result={log.OverallResult} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );

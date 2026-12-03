@@ -1,6 +1,8 @@
 export type MachineStatus = 'Normal' | 'Attention' | 'Breakdown';
 export type CheckItemResult = 'PASS' | 'FIX' | 'NA' | '';
 export type OverallPMResult = 'PASS' | 'FIX_REQUIRED' | 'STOP_USE';
+export type JobReportType = 'EMERGENCY' | 'JOB';
+export type JobContractStatus = 'IN_CONTRACT' | 'OUT_CONTRACT';
 
 export interface Customer {
   rowNumber: number;
@@ -98,6 +100,38 @@ export interface UserAccessContext {
   hasEmailMapping: boolean;
 }
 
+export interface JobReport {
+  rowNumber: number;
+  ReportID: string;
+  Timestamp: string;
+  ReportType: JobReportType;
+  ContractStatus: JobContractStatus;
+  NotifyDate: string; // YYYY-MM-DD
+  ReceiverName: string;
+  CusID: string;
+  CustomerName: string;
+  ATTN: string;
+  Tel: string;
+  MachineID: string;
+  Brand: string;
+  Model: string;
+  SerialNo: string;
+  PartNo: string;
+  VoltageV: string;
+  PowerKW: string;
+  PressureBar: string;
+  TotalHrs: string;
+  LoadHrs: string;
+  ReportedProblem: string;
+  RootCause: string;
+  ActionTaken: string;
+  Technician: string;
+  TechnicianSignature: string;
+  SignatureName: string;
+  ServiceDate: string; // YYYY-MM-DD
+  MachineStatusAfter?: MachineStatus | '';
+}
+
 export interface SheetTabNames {
   customers: string;
   machines: string;
@@ -105,6 +139,7 @@ export interface SheetTabNames {
   logItems: string;
   checklists: string;
   users: string;
+  jobReports: string;
 }
 
 export interface SpreadsheetMeta {

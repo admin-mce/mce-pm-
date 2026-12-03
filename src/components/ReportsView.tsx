@@ -8,10 +8,11 @@ import {
   ClipboardCheck,
   Download,
   ExternalLink,
+  FileWarning,
   Printer,
   Wrench,
 } from 'lucide-react';
-import { Customer, Machine, PMLog, TechUser } from '../types/pm';
+import { Customer, JobReport, Machine, PMLog, TechUser } from '../types/pm';
 import {
   doesLogMatchAdminFilter,
   doesMachineMatchAdminFilter,
@@ -32,14 +33,16 @@ import {
 } from '../utils/reportAnalytics';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
 
-type ReportSubTab = 'monthly' | 'defects' | 'telemetry' | 'forecast' | 'customer';
+type ReportSubTab = 'monthly' | 'defects' | 'jobs' | 'telemetry' | 'forecast' | 'customer';
 
 interface ReportsViewProps {
   customers: Customer[];
   machines: Machine[];
   logs: PMLog[];
+  jobReports: JobReport[];
   users: TechUser[];
   onViewLog: (log: PMLog) => void;
+  onViewJobReport: (report: JobReport) => void;
   onStartPMForMachine: (machineId: string) => void;
 }
 
@@ -208,8 +211,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   customers,
   machines,
   logs,
+  jobReports,
   users,
   onViewLog,
+  onViewJobReport,
   onStartPMForMachine,
 }) => {
   const [subTab, setSubTab] = useState<ReportSubTab>('monthly');
@@ -254,6 +259,83 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       return true;
     });
   }, [logs, teamFilter, filteredMachineIds, users, yearFilter]);
+
+  const filteredJobReports = useMemo(() => {
+    return jobReports.filter((r) => {
+      if (yearFilter !== 'ALL') {
+        const d = r.ServiceDate || r.NotifyDate || '';
+        if (!d.startsWith(yearFilter)) return false;
+      }
+      if (!teamFilter) return true;
+      if (r.MachineID && filteredMachineIds.has(r.MachineID)) return true;
+      if (teamFilter === '__unassigned__') return !r.Technician.trim();
+      const target = teamFilter.replace('__team__:', '').trim().toLowerCase();
+      return (
+        r.Technician.trim().toLowerCase() === target ||
+        r.Technician.toLowerCase().includes(target)
+      );
+    });
+  }, [jobReports, yearFilter, teamFilter, filteredMachineIds]);
+
+  const jobStats = useMemo(() => {
+    const emergencyCount = filteredJobReports.filter((r) => r.ReportType === 'EMERGENCY').length;
+    const inContractCount = filteredJobReports.filter(
+      (r) => r.ContractStatus === 'IN_CONTRACT'
+    ).length;
+    const outContractCount = filteredJobReports.length - inContractCount;
+
+    const recurringMap = new Map<
+      string,
+      {
+        customerName: string;
+        machineLabel: string;
+        totalJobs: number;
+        emergencyJobs: number;
+        outContractJobs: number;
+        latestDate: string;
+        latestProblem: string;
+      }
+    >();
+    filteredJobReports.forEach((r) => {
+      const cusKey = (r.CustomerName || r.CusID || 'ไม่ระบุ').trim();
+      const machineLabel = [r.Brand, r.Model, r.SerialNo ? `S/N ${r.SerialNo}` : '']
+        .filter(Boolean)
+        .join(' ');
+      const key = `${cusKey.toLowerCase()}||${machineLabel.toLowerCase()}`;
+      const existing = recurringMap.get(key);
+      const dateStr = r.ServiceDate || r.NotifyDate || '';
+      if (!existing) {
+        recurringMap.set(key, {
+          customerName: cusKey,
+          machineLabel: machineLabel || 'ไม่ระบุรุ่นเครื่อง',
+          totalJobs: 1,
+          emergencyJobs: r.ReportType === 'EMERGENCY' ? 1 : 0,
+          outContractJobs: r.ContractStatus === 'OUT_CONTRACT' ? 1 : 0,
+          latestDate: dateStr,
+          latestProblem: r.ReportedProblem || '',
+        });
+      } else {
+        existing.totalJobs += 1;
+        if (r.ReportType === 'EMERGENCY') existing.emergencyJobs += 1;
+        if (r.ContractStatus === 'OUT_CONTRACT') existing.outContractJobs += 1;
+        if (dateStr.localeCompare(existing.latestDate) > 0) {
+          existing.latestDate = dateStr;
+          existing.latestProblem = r.ReportedProblem || existing.latestProblem;
+        }
+      }
+    });
+
+    const recurringSites = Array.from(recurringMap.values()).sort(
+      (a, b) => b.totalJobs - a.totalJobs || b.emergencyJobs - a.emergencyJobs
+    );
+
+    return {
+      emergencyCount,
+      inContractCount,
+      outContractCount,
+      recurringSites,
+    };
+  }, [filteredJobReports]);
 
   const sixMonthStats = useMemo(() => buildMonthlyPMStats(filteredLogs, 6), [filteredLogs]);
   const allMonthStats = useMemo(() => buildAllMonthsPMStats(filteredLogs), [filteredLogs]);
@@ -613,6 +695,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         >
           <AlertTriangle className="w-4 h-4" />
           <span>เครื่องมีปัญหา & จุดเสียบ่อย ({problemMachines.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('jobs')}
+          className={`min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            subTab === 'jobs' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <FileWarning className="w-4 h-4" />
+          <span>งานแจ้งซ่อม & Emergency ({filteredJobReports.length})</span>
         </button>
         <button
           type="button"
@@ -1483,6 +1575,193 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 )}
               </section>
             </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 6: Emergency & Job Reports */}
+      {subTab === 'jobs' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
+              <div className="text-xs font-medium text-slate-500">ใบแจ้งซ่อมทั้งหมด</div>
+              <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums">
+                {filteredJobReports.length}
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
+              <div className="text-xs font-medium text-slate-500">เคสฉุกเฉิน (EMERGENCY)</div>
+              <div className="mt-2 flex items-baseline justify-between gap-2">
+                <span className="text-2xl sm:text-3xl font-bold text-red-700 tabular-nums">
+                  {jobStats.emergencyCount}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  งานปกติ {filteredJobReports.length - jobStats.emergencyCount}
+                </span>
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
+              <div className="text-xs font-medium text-slate-500">ในสัญญา (IN CONTRACT)</div>
+              <div className="mt-2 text-2xl sm:text-3xl font-bold text-emerald-700 tabular-nums">
+                {jobStats.inContractCount}
+              </div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
+              <div className="text-xs font-medium text-slate-500">นอกสัญญา (OUT CONTRACT)</div>
+              <div className="mt-2 text-2xl sm:text-3xl font-bold text-amber-700 tabular-nums">
+                {jobStats.outContractCount}
+              </div>
+            </div>
+          </div>
+
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  สรุปลูกค้าและเครื่องจักรที่แจ้งซ่อมบ่อย (โอกาสเสนอ Overhaul / Contract)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  เรียงตามจำนวนครั้งที่ออกบริการ Job Report เพื่อดูเครื่องที่เสียซ้ำหรืองานนอกสัญญา
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadCSV(
+                    `job-reports-${getTodayISO()}.csv`,
+                    [
+                      'เลขที่ใบงาน',
+                      'ประเภท',
+                      'สัญญา',
+                      'วันที่รับแจ้ง',
+                      'ผู้รับแจ้ง',
+                      'ลูกค้า',
+                      'ยี่ห้อ/รุ่น',
+                      'Serial',
+                      'Total Hrs',
+                      'Load Hrs',
+                      'ปัญหาที่รับแจ้ง',
+                      'สาเหตุ',
+                      'การแก้ไข',
+                      'ช่าง',
+                    ],
+                    filteredJobReports.map((r) => [
+                      r.ReportID,
+                      r.ReportType === 'EMERGENCY' ? 'EMERGENCY JOB REPORT' : 'JOB REPORT',
+                      r.ContractStatus === 'IN_CONTRACT' ? 'ใน CONTRACT' : 'นอก CONTRACT',
+                      r.NotifyDate,
+                      r.ReceiverName,
+                      r.CustomerName,
+                      [r.Brand, r.Model].filter(Boolean).join(' '),
+                      r.SerialNo,
+                      r.TotalHrs,
+                      r.LoadHrs,
+                      r.ReportedProblem,
+                      r.RootCause,
+                      r.ActionTaken,
+                      r.Technician,
+                    ])
+                  );
+                }}
+                className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>ส่งออก CSV</span>
+              </button>
+            </div>
+
+            {jobStats.recurringSites.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                ยังไม่มีประวัติใบงานแจ้งซ่อมในระบบ
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="py-2.5 px-4 font-semibold">ลูกค้า</th>
+                      <th className="py-2.5 px-3 font-semibold">เครื่องจักร / รุ่น / S/N</th>
+                      <th className="py-2.5 px-3 text-right font-semibold">แจ้งซ่อมรวม</th>
+                      <th className="py-2.5 px-3 text-right font-semibold">ฉุกเฉิน</th>
+                      <th className="py-2.5 px-3 text-right font-semibold">นอกสัญญา</th>
+                      <th className="py-2.5 px-4 font-semibold">อาการล่าสุด</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {jobStats.recurringSites.map((site, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 font-semibold text-slate-900">
+                          {site.customerName}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">{site.machineLabel}</td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
+                          {site.totalJobs}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold text-red-700 tabular-nums">
+                          {site.emergencyJobs}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold text-amber-700 tabular-nums">
+                          {site.outContractJobs}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600 max-w-xs truncate">
+                          {site.latestProblem || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {filteredJobReports.length > 0 && (
+            <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  รายการใบงาน Job Report ({filteredJobReports.length} ใบ)
+                </h3>
+              </div>
+              <div className="divide-y divide-slate-200">
+                {filteredJobReports.map((r) => (
+                  <button
+                    key={r.ReportID + r.rowNumber}
+                    type="button"
+                    onClick={() => onViewJobReport(r)}
+                    className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-mono font-semibold text-slate-900">{r.ReportID}</span>
+                        <span
+                          className={`font-semibold ${
+                            r.ReportType === 'EMERGENCY' ? 'text-red-700' : 'text-blue-700'
+                          }`}
+                        >
+                          {r.ReportType === 'EMERGENCY' ? 'EMERGENCY' : 'JOB REPORT'}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="text-slate-500 tabular-nums">
+                          {formatThaiDate(r.NotifyDate)}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="text-slate-600">
+                          {r.ContractStatus === 'IN_CONTRACT' ? 'ในสัญญา' : 'นอกสัญญา'}
+                        </span>
+                      </div>
+                      <div className="text-sm font-medium text-slate-900 truncate">
+                        {r.CustomerName} — {[r.Brand, r.Model].filter(Boolean).join(' ')}
+                      </div>
+                      <div className="text-xs text-slate-500 truncate">
+                        ปัญหา: {r.ReportedProblem || '—'} · ช่าง: {r.Technician || '—'}
+                      </div>
+                    </div>
+                    <span className="text-xs font-semibold text-blue-700 shrink-0 whitespace-nowrap">
+                      เปิดดู / พิมพ์ →
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
         </div>
       )}

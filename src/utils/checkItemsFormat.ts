@@ -245,9 +245,13 @@ export function parseCheckItemsField(raw: string | undefined | null): PMCheckIte
       segments.forEach((seg) => {
         const cleanSeg = seg.trim();
         for (const field of spec.fields) {
-          const prefix = `${field.label}: `;
-          if (cleanSeg.startsWith(prefix)) {
-            let val = cleanSeg.slice(prefix.length).trim();
+          const candidateLabels =
+            field.key === 'hrs' ? [field.label, 'ชั่วโมง'] : [field.label];
+          const matchedPrefix = candidateLabels
+            .map((lbl) => `${lbl}: `)
+            .find((prefix) => cleanSeg.startsWith(prefix));
+          if (matchedPrefix) {
+            let val = cleanSeg.slice(matchedPrefix.length).trim();
             if (field.unit && val.endsWith(` ${field.unit}`)) {
               val = val.slice(0, -(field.unit.length + 1)).trim();
             }

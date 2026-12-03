@@ -159,7 +159,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'Clean',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
   },
   {
     order: 13,
@@ -169,7 +169,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
   },
   {
     order: 14,
@@ -179,7 +179,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
   },
   {
     order: 15,
@@ -189,7 +189,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
   },
   {
     order: 16,
@@ -210,7 +210,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Changed',
     hasChoiceButtons: true,
     fields: [
-      { key: 'hrs', label: 'ชั่วโมง', unit: 'hrs.' },
+      { key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' },
       {
         key: 'oilType',
         label: 'Type',
@@ -275,7 +275,8 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     fields: [
       { key: 'primaryV', label: 'Primary', unit: 'V.', type: 'number' },
       { key: 'secondaryV', label: 'Secondary', unit: 'V.', type: 'number' },
-      { key: 'acDc', label: 'Type', type: 'select', options: ['VAC', 'VDC'] },
+      { key: 'vac', label: 'VAC', type: 'number' },
+      { key: 'vdc', label: 'VDC', type: 'number' },
     ],
   },
   {

@@ -1,4 +1,4 @@
-import { Machine, PMLog, TechUser, UserAccessContext } from '../types/pm';
+import { JobReport, Machine, PMLog, TechUser, UserAccessContext } from '../types/pm';
 
 export const PM_TEAMS = ['A', 'B', 'C', 'D', 'PC', 'MCE'] as const;
 export type PMTeamCode = (typeof PM_TEAMS)[number];
@@ -192,6 +192,31 @@ export function doesLogBelongToUser(
   if (access.team) {
     const logTeam = extractAssignedTeamCode(logTechRaw);
     if (logTeam && logTeam === access.team) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function doesJobReportBelongToUser(
+  report: JobReport,
+  access: UserAccessContext,
+  assignedMachineIds: Set<string>,
+  users: TechUser[] = []
+): boolean {
+  if (access.isAdmin) return true;
+  if (report.MachineID && assignedMachineIds.has(report.MachineID)) return true;
+
+  const teamIdentifiers = getUserAndTeamIdentifiers(access, users);
+  const techRaw = (report.Technician ?? '').trim();
+  const receiverRaw = (report.ReceiverName ?? '').trim();
+  if (techRaw && teamIdentifiers.has(techRaw.toLowerCase())) return true;
+  if (receiverRaw && teamIdentifiers.has(receiverRaw.toLowerCase())) return true;
+
+  if (access.team && techRaw) {
+    const techTeam = extractAssignedTeamCode(techRaw);
+    if (techTeam && techTeam === access.team) {
       return true;
     }
   }

@@ -55,6 +55,7 @@ interface CachedAccessControl {
   customersTabTitle: string;
   checklistsTabTitle: string;
   logItemsTabTitle: string;
+  jobReportsTabTitle: string;
 }
 
 interface ProxyPayload {
@@ -434,6 +435,7 @@ async function getSpreadsheetAccessControl(
       customersTabTitle: 'Customers',
       checklistsTabTitle: 'Checklist_Templates',
       logItemsTabTitle: 'PM_Log_Items',
+      jobReportsTabTitle: 'Job_Reports',
     };
   }
 
@@ -463,6 +465,11 @@ async function getSpreadsheetAccessControl(
     ['PM_Log_Items', 'PM Log Items', 'Log_Items', 'รายละเอียดตรวจPM'],
     'PM_Log_Items'
   );
+  const jobReportsTabTitle = detectTabTitle(
+    titles,
+    ['Job_Reports', 'Job Reports', 'Emergency_Reports', 'JobReports', 'ใบแจ้งซ่อม'],
+    'Job_Reports'
+  );
 
   let users: ParsedSheetUser[] = [];
   if (titles.includes(usersTabTitle)) {
@@ -488,6 +495,7 @@ async function getSpreadsheetAccessControl(
     customersTabTitle,
     checklistsTabTitle,
     logItemsTabTitle,
+    jobReportsTabTitle,
   };
   accessControlCache.set(spreadsheetId, entry);
   return entry;
@@ -628,7 +636,11 @@ async function authorizeUserForSheetsAction(
             const addTitle = (
               (r.addSheet as { properties?: { title?: string } })?.properties?.title ?? ''
             ).trim();
-            if (addTitle.toLowerCase() !== accessControl.logItemsTabTitle.toLowerCase()) {
+            const allowedAutoTabs = new Set([
+              accessControl.logItemsTabTitle.toLowerCase(),
+              accessControl.jobReportsTabTitle.toLowerCase(),
+            ]);
+            if (!allowedAutoTabs.has(addTitle.toLowerCase())) {
               return {
                 allowed: false,
                 reason: 'เฉพาะ Admin เท่านั้นที่สามารถสร้างแท็บใหม่ในฐานข้อมูลได้',

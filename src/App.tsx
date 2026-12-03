@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Cog,
   ExternalLink,
+  FileWarning,
   LayoutDashboard,
   LogOut,
   RefreshCw,
@@ -30,6 +31,7 @@ import {
   ChecklistTemplateItem,
   ConfirmationRequest,
   Customer,
+  JobReport,
   Machine,
   PMLog,
   SpreadsheetMeta,
@@ -40,18 +42,21 @@ import { SheetSetupScreen } from './components/SheetSetupScreen';
 import { DashboardView } from './components/DashboardView';
 import { ReportsView } from './components/ReportsView';
 import { PMFormView } from './components/PMFormView';
+import { JobReportView } from './components/JobReportView';
 import { MachinesView } from './components/MachinesView';
 import { CustomersAndSettingsView } from './components/CustomersAndSettingsView';
 import { ConfirmSheetActionModal } from './components/ConfirmSheetActionModal';
 import { PMLogDetailModal } from './components/PMLogDetailModal';
+import { JobReportDetailModal } from './components/JobReportDetailModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
+  doesJobReportBelongToUser,
   doesLogBelongToUser,
   doesMachineBelongToUser,
   resolveUserAccess,
 } from './utils/access';
 
-type AppTab = 'dashboard' | 'reports' | 'pm-form' | 'machines' | 'customers';
+type AppTab = 'dashboard' | 'reports' | 'pm-form' | 'job-report' | 'machines' | 'customers';
 
 const LAST_SPREADSHEET_STORAGE_KEY = 'pm_machine_flow_spreadsheet_id';
 const DEFAULT_COMPANY_SPREADSHEET_ID = '1bbXV2pr2woOwKzlUFLRDzClOGZBBNQ5UHoroq-uMiFE';
@@ -70,6 +75,7 @@ export default function App() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
   const [logs, setLogs] = useState<PMLog[]>([]);
+  const [jobReports, setJobReports] = useState<JobReport[]>([]);
   const [checklists, setChecklists] = useState<ChecklistTemplateItem[]>([]);
   const [users, setUsers] = useState<TechUser[]>([]);
 
@@ -80,8 +86,11 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [preselectedMachineId, setPreselectedMachineId] = useState<string | null>(null);
+  const [preselectedJobMachineId, setPreselectedJobMachineId] = useState<string | null>(null);
   const [selectedLog, setSelectedLog] = useState<PMLog | null>(null);
   const [editingLog, setEditingLog] = useState<PMLog | null>(null);
+  const [selectedJobReport, setSelectedJobReport] = useState<JobReport | null>(null);
+  const [editingJobReport, setEditingJobReport] = useState<JobReport | null>(null);
   const [confirmationRequest, setConfirmationRequest] =
     useState<ConfirmationRequest | null>(null);
 
@@ -132,6 +141,7 @@ export default function App() {
       setCustomers(data.customers);
       setMachines(data.machines);
       setLogs(data.logs);
+      setJobReports(data.jobReports);
       setChecklists(data.checklists);
       setUsers(data.users);
       setDualStorageStatus(data.dualStorageStatus);
@@ -261,6 +271,7 @@ export default function App() {
     setCustomers([]);
     setMachines([]);
     setLogs([]);
+    setJobReports([]);
     setChecklists([]);
     setUsers([]);
   };
@@ -277,6 +288,7 @@ export default function App() {
     setCustomers([]);
     setMachines([]);
     setLogs([]);
+    setJobReports([]);
     setChecklists([]);
     setUsers([]);
   };
@@ -285,6 +297,13 @@ export default function App() {
     setEditingLog(null);
     setPreselectedMachineId(machineId);
     setActiveTab('pm-form');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartJobReportForMachine = (machineId: string) => {
+    setEditingJobReport(null);
+    setPreselectedJobMachineId(machineId);
+    setActiveTab('job-report');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -419,19 +438,25 @@ export default function App() {
     {
       id: 'pm-form',
       label: 'บันทึกตรวจ PM',
-      shortLabel: 'บันทึก PM',
+      shortLabel: 'ตรวจ PM',
       icon: <ClipboardCheck className="w-5 h-5" />,
+    },
+    {
+      id: 'job-report',
+      label: 'ใบแจ้งซ่อม (Job Report)',
+      shortLabel: userAccess.isAdmin ? 'แจ้งซ่อม' : 'Job Report',
+      icon: <FileWarning className="w-5 h-5" />,
     },
     {
       id: 'machines',
       label: 'ทะเบียนเครื่องจักร',
-      shortLabel: 'เครื่องจักร',
+      shortLabel: userAccess.isAdmin ? 'เครื่อง' : 'เครื่องจักร',
       icon: <Cog className="w-5 h-5" />,
     },
     {
       id: 'customers',
       label: userAccess.isAdmin ? 'ลูกค้า & ฐานข้อมูล' : 'ข้อมูลลูกค้า & ทีมช่าง',
-      shortLabel: userAccess.isAdmin ? 'ลูกค้า/ตั้งค่า' : 'ลูกค้า/ช่าง',
+      shortLabel: userAccess.isAdmin ? 'ตั้งค่า' : 'ลูกค้า/ช่าง',
       icon: <Building2 className="w-5 h-5" />,
     },
   ];
@@ -440,6 +465,9 @@ export default function App() {
     dashboard: 'ภาพรวมการบำรุงรักษาเครื่องจักร',
     reports: 'รายงานผู้บริหารและวิเคราะห์งานบริการ PM',
     'pm-form': editingLog ? `แก้ไขใบงาน PM · ${editingLog.LogID}` : 'บันทึกผลตรวจเช็ก PM หน้างาน',
+    'job-report': editingJobReport
+      ? `แก้ไข Job Report · ${editingJobReport.ReportID}`
+      : 'แบบฟอร์มแจ้งซ่อม / Emergency Job Report',
     machines: 'ทะเบียนเครื่องจักรและกำหนดการ PM',
     customers: userAccess.isAdmin
       ? 'ฐานข้อมูลลูกค้าและตั้งค่า Google Sheet'
@@ -456,6 +484,16 @@ export default function App() {
     selectedLog &&
       (userAccess.isAdmin ||
         doesLogBelongToUser(selectedLog, userAccess, assignedMachineIdsForAccess, users))
+  );
+  const canEditSelectedJobReport = Boolean(
+    selectedJobReport &&
+      (userAccess.isAdmin ||
+        doesJobReportBelongToUser(
+          selectedJobReport,
+          userAccess,
+          assignedMachineIdsForAccess,
+          users
+        ))
   );
 
   return (
@@ -632,11 +670,13 @@ export default function App() {
               customers={customers}
               machines={machines}
               logs={logs}
+              jobReports={jobReports}
               users={users}
               access={userAccess}
               isLoading={isLoadingData}
               onStartPMForMachine={handleStartPMForMachine}
               onViewLog={setSelectedLog}
+              onViewJobReport={setSelectedJobReport}
               onNavigateTab={setActiveTab}
             />
           )}
@@ -646,8 +686,10 @@ export default function App() {
               customers={customers}
               machines={machines}
               logs={logs}
+              jobReports={jobReports}
               users={users}
               onViewLog={setSelectedLog}
+              onViewJobReport={setSelectedJobReport}
               onStartPMForMachine={handleStartPMForMachine}
             />
           )}
@@ -680,6 +722,34 @@ export default function App() {
             />
           )}
 
+          {effectiveTab === 'job-report' && (
+            <JobReportView
+              meta={spreadsheetMeta}
+              customers={customers}
+              machines={machines}
+              jobReports={jobReports}
+              users={users}
+              access={userAccess}
+              defaultTechnician={
+                userAccess.matchedUser?.users || user?.displayName || user?.email || ''
+              }
+              preselectedMachineId={preselectedJobMachineId}
+              editingReport={editingJobReport}
+              onCancelEdit={() => setEditingJobReport(null)}
+              onViewReport={setSelectedJobReport}
+              onRequestConfirmation={setConfirmationRequest}
+              onSavedSuccess={async (updatedMeta) => {
+                const targetMeta = updatedMeta ?? spreadsheetMeta;
+                if (updatedMeta && updatedMeta !== spreadsheetMeta) {
+                  setSpreadsheetMeta(updatedMeta);
+                }
+                await refreshAllData(targetMeta);
+                setPreselectedJobMachineId(null);
+                setEditingJobReport(null);
+              }}
+            />
+          )}
+
           {effectiveTab === 'machines' && (
             <MachinesView
               meta={spreadsheetMeta}
@@ -689,6 +759,7 @@ export default function App() {
               users={users}
               access={userAccess}
               onStartPMForMachine={handleStartPMForMachine}
+              onStartJobReportForMachine={handleStartJobReportForMachine}
               onViewLog={setSelectedLog}
               onRequestConfirmation={setConfirmationRequest}
               onDataUpdated={async () => {
@@ -727,7 +798,15 @@ export default function App() {
         aria-label="เมนูหลักบนมือถือ"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 no-print"
       >
-        <div className={`grid ${navItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4'} h-14`}>
+        <div
+          className={`grid ${
+            navItems.length >= 6
+              ? 'grid-cols-6'
+              : navItems.length === 5
+              ? 'grid-cols-5'
+              : 'grid-cols-4'
+          } h-14`}
+        >
           {navItems.map((item) => {
             const active = effectiveTab === item.id;
             return (
@@ -735,7 +814,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 transition-colors ${
+                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-0.5 transition-colors ${
                   active ? 'text-blue-700' : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
@@ -767,6 +846,18 @@ export default function App() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onClose={() => setSelectedLog(null)}
+      />
+
+      <JobReportDetailModal
+        report={selectedJobReport}
+        canEdit={canEditSelectedJobReport}
+        onEdit={(reportToEdit) => {
+          setSelectedJobReport(null);
+          setEditingJobReport(reportToEdit);
+          setActiveTab('job-report');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onClose={() => setSelectedJobReport(null)}
       />
     </div>
   );

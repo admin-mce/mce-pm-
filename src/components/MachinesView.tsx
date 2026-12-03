@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ClipboardCheck,
   Edit3,
+  FileWarning,
   History,
   Plus,
   Search,
@@ -38,6 +39,7 @@ interface MachinesViewProps {
   users: TechUser[];
   access: UserAccessContext;
   onStartPMForMachine: (machineId: string) => void;
+  onStartJobReportForMachine?: (machineId: string) => void;
   onViewLog: (log: PMLog) => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
   onDataUpdated: () => Promise<void>;
@@ -53,6 +55,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   users,
   access,
   onStartPMForMachine,
+  onStartJobReportForMachine,
   onViewLog,
   onRequestConfirmation,
   onDataUpdated,
@@ -431,6 +434,17 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                               <ClipboardCheck className="w-3.5 h-3.5" />
                               <span>ตรวจ PM</span>
                             </button>
+                            {onStartJobReportForMachine && (
+                              <button
+                                type="button"
+                                onClick={() => onStartJobReportForMachine(m.MachineID)}
+                                title="เปิดใบแจ้งซ่อม / Job Report"
+                                className="px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-md inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <FileWarning className="w-3.5 h-3.5" />
+                                <span>Job</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setHistoryMachine(m)}
@@ -511,11 +525,27 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                       <ClipboardCheck className="w-4 h-4" />
                       <span>ตรวจ PM</span>
                     </button>
+                    {onStartJobReportForMachine && (
+                      <button
+                        type="button"
+                        onClick={() => onStartJobReportForMachine(m.MachineID)}
+                        className="min-h-[44px] px-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg inline-flex items-center justify-center gap-1"
+                      >
+                        <FileWarning className="w-4 h-4" />
+                        <span>Job</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setHistoryMachine(m)}
                       className={`${
-                        access.isAdmin ? '' : 'col-span-2'
+                        onStartJobReportForMachine
+                          ? access.isAdmin
+                            ? ''
+                            : ''
+                          : access.isAdmin
+                          ? ''
+                          : 'col-span-2'
                       } min-h-[44px] px-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center justify-center gap-1`}
                     >
                       <History className="w-4 h-4" />
@@ -525,10 +555,12 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditModal(m)}
-                        className="min-h-[44px] px-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center justify-center gap-1"
+                        className={`${
+                          onStartJobReportForMachine ? 'col-span-4' : ''
+                        } min-h-[44px] px-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center justify-center gap-1`}
                       >
                         <Edit3 className="w-4 h-4" />
-                        <span>แก้ไข</span>
+                        <span>แก้ไขข้อมูลเครื่อง</span>
                       </button>
                     )}
                   </div>

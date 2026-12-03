@@ -5,6 +5,9 @@ import {
 import {
   ChecklistTemplateItem,
   Customer,
+  JobContractStatus,
+  JobReport,
+  JobReportType,
   Machine,
   MachineStatus,
   OverallPMResult,
@@ -33,6 +36,7 @@ export const DEFAULT_TAB_NAMES: SheetTabNames = {
   logItems: 'PM_Log_Items',
   checklists: 'Checklist_Templates',
   users: 'Users',
+  jobReports: 'Job_Reports',
 };
 
 export const CUSTOMER_HEADERS = ['CusID', 'CusName', 'Address', 'Tel', 'Tel2', 'FAX'];
@@ -112,6 +116,37 @@ export const CHECKLIST_HEADERS = [
   'Criteria',
 ];
 export const USERS_HEADERS = ['UserID', 'users', 'Role', 'Tel', 'Email', 'Team'];
+
+export const JOB_REPORT_HEADERS = [
+  'ReportID',
+  'Timestamp',
+  'ReportType',
+  'ContractStatus',
+  'NotifyDate',
+  'ReceiverName',
+  'CusID',
+  'CustomerName',
+  'ATTN',
+  'Tel',
+  'MachineID',
+  'Brand',
+  'Model',
+  'SerialNo',
+  'PartNo',
+  'VoltageV',
+  'PowerKW',
+  'PressureBar',
+  'TotalHrs',
+  'LoadHrs',
+  'ReportedProblem',
+  'RootCause',
+  'ActionTaken',
+  'Technician',
+  'TechnicianSignature',
+  'SignatureName',
+  'ServiceDate',
+  'MachineStatusAfter',
+];
 
 // Customer rows from user's attached CSV
 export const INITIAL_CUSTOMERS_SEED: string[][] = [
@@ -403,6 +438,10 @@ function detectTabsFromTitles(sheetTitles: string[]): SheetTabNames {
       ['Users', 'User', 'Technicians', 'Technician', 'ช่าง', 'รายชื่อช่าง'],
       DEFAULT_TAB_NAMES.users
     ),
+    jobReports: findMatch(
+      ['Job_Reports', 'Job Reports', 'Emergency_Reports', 'JobReports', 'ใบแจ้งซ่อม'],
+      DEFAULT_TAB_NAMES.jobReports
+    ),
   };
 }
 
@@ -463,6 +502,12 @@ export async function createPMDatabaseSpreadsheet(
       },
       { properties: { title: DEFAULT_TAB_NAMES.checklists, gridProperties: { frozenRowCount: 1 } } },
       { properties: { title: DEFAULT_TAB_NAMES.users, gridProperties: { frozenRowCount: 1 } } },
+      {
+        properties: {
+          title: DEFAULT_TAB_NAMES.jobReports,
+          gridProperties: { frozenRowCount: 1, columnCount: 30 },
+        },
+      },
     ],
   };
 
@@ -516,6 +561,10 @@ export async function createPMDatabaseSpreadsheet(
         {
           range: `${escapeSheetName(DEFAULT_TAB_NAMES.users)}!A1`,
           values: [USERS_HEADERS, ...INITIAL_USERS_SEED],
+        },
+        {
+          range: `${escapeSheetName(DEFAULT_TAB_NAMES.jobReports)}!A1`,
+          values: [JOB_REPORT_HEADERS],
         },
       ],
     }),
@@ -697,6 +746,7 @@ export interface LoadedPMDatabase {
   customers: Customer[];
   machines: Machine[];
   logs: PMLog[];
+  jobReports: JobReport[];
   checklists: ChecklistTemplateItem[];
   users: TechUser[];
   dualStorageStatus: {
@@ -748,7 +798,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
   (Object.keys(meta.tabs) as Array<keyof SheetTabNames>).forEach((key) => {
     const tabTitle = meta.tabs[key];
     if (existingSet.has(tabTitle)) {
-      const endCol = key === 'logs' ? 'BZ' : 'Z';
+      const endCol = key === 'logs' ? 'BZ' : key === 'jobReports' ? 'AD' : 'Z';
       rangesToFetch.push({ key, range: `${escapeSheetName(tabTitle)}!A1:${endCol}2000` });
     }
   });
@@ -758,6 +808,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
       customers: [],
       machines: [],
       logs: [],
+      jobReports: [],
       checklists: [],
       users: [],
       dualStorageStatus: {
@@ -861,6 +912,54 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
     .filter((l) => l.LogID || l.MachineID)
     .reverse();
 
+  const jobReports: JobReport[] = (resultByKey.jobReports ?? [])
+    .slice(1)
+    .map((row, idx) => {
+      const rawType = (row[2] ?? '').trim().toUpperCase();
+      const reportType: JobReportType = rawType === 'JOB' ? 'JOB' : 'EMERGENCY';
+      const rawContract = (row[3] ?? '').trim().toUpperCase();
+      const contractStatus: JobContractStatus =
+        rawContract === 'OUT_CONTRACT' ? 'OUT_CONTRACT' : 'IN_CONTRACT';
+      const statusRaw = (row[27] ?? '').trim();
+      const machineStatusAfter: MachineStatus | '' =
+        statusRaw === 'Normal' || statusRaw === 'Attention' || statusRaw === 'Breakdown'
+          ? statusRaw
+          : '';
+      return {
+        rowNumber: idx + 2,
+        ReportID: (row[0] ?? '').trim(),
+        Timestamp: (row[1] ?? '').trim(),
+        ReportType: reportType,
+        ContractStatus: contractStatus,
+        NotifyDate: (row[4] ?? '').trim(),
+        ReceiverName: (row[5] ?? '').trim(),
+        CusID: (row[6] ?? '').trim(),
+        CustomerName: (row[7] ?? '').trim(),
+        ATTN: (row[8] ?? '').trim(),
+        Tel: (row[9] ?? '').trim(),
+        MachineID: (row[10] ?? '').trim(),
+        Brand: (row[11] ?? '').trim(),
+        Model: (row[12] ?? '').trim(),
+        SerialNo: (row[13] ?? '').trim(),
+        PartNo: (row[14] ?? '').trim(),
+        VoltageV: (row[15] ?? '').trim(),
+        PowerKW: (row[16] ?? '').trim(),
+        PressureBar: (row[17] ?? '').trim(),
+        TotalHrs: (row[18] ?? '').trim(),
+        LoadHrs: (row[19] ?? '').trim(),
+        ReportedProblem: (row[20] ?? '').trim(),
+        RootCause: (row[21] ?? '').trim(),
+        ActionTaken: (row[22] ?? '').trim(),
+        Technician: (row[23] ?? '').trim(),
+        TechnicianSignature: (row[24] ?? '').trim(),
+        SignatureName: (row[25] ?? '').trim(),
+        ServiceDate: (row[26] ?? '').trim(),
+        MachineStatusAfter: machineStatusAfter,
+      };
+    })
+    .filter((r) => r.ReportID || r.CustomerName || r.ReportedProblem)
+    .reverse();
+
   const checklists: ChecklistTemplateItem[] = (resultByKey.checklists ?? [])
     .slice(1)
     .map((row, idx) => ({
@@ -935,6 +1034,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
     customers,
     machines,
     logs,
+    jobReports,
     checklists,
     users,
     dualStorageStatus: {
@@ -1479,3 +1579,129 @@ export async function upgradePMLogsToDualFormat(
 
   return { updatedMeta: activeMeta, migratedCount };
 }
+
+export async function ensureJobReportsStructure(
+  meta: SpreadsheetMeta
+): Promise<SpreadsheetMeta> {
+  const existing = meta.sheets.find((s) => s.title === meta.tabs.jobReports);
+  if (!existing) {
+    await authorizedFetch(`${SHEETS_API_BASE}/${meta.spreadsheetId}:batchUpdate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            addSheet: {
+              properties: {
+                title: meta.tabs.jobReports,
+                gridProperties: {
+                  frozenRowCount: 1,
+                  columnCount: 30,
+                },
+              },
+            },
+          },
+        ],
+      }),
+    });
+
+    await authorizedFetch(`${SHEETS_API_BASE}/${meta.spreadsheetId}/values:batchUpdate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        valueInputOption: 'RAW',
+        data: [
+          {
+            range: `${escapeSheetName(meta.tabs.jobReports)}!A1:AB1`,
+            values: [JOB_REPORT_HEADERS],
+          },
+        ],
+      }),
+    });
+
+    return fetchSpreadsheetMeta(meta.spreadsheetId);
+  }
+
+  return meta;
+}
+
+function buildJobReportRow(report: Omit<JobReport, 'rowNumber'>): string[] {
+  return [
+    report.ReportID,
+    report.Timestamp,
+    report.ReportType,
+    report.ContractStatus,
+    report.NotifyDate,
+    report.ReceiverName,
+    report.CusID,
+    report.CustomerName,
+    report.ATTN,
+    report.Tel,
+    report.MachineID,
+    report.Brand,
+    report.Model,
+    report.SerialNo,
+    report.PartNo,
+    report.VoltageV,
+    report.PowerKW,
+    report.PressureBar,
+    report.TotalHrs,
+    report.LoadHrs,
+    report.ReportedProblem,
+    report.RootCause,
+    report.ActionTaken,
+    report.Technician,
+    report.TechnicianSignature,
+    report.SignatureName,
+    report.ServiceDate,
+    report.MachineStatusAfter ?? '',
+  ];
+}
+
+export async function submitJobReport(
+  meta: SpreadsheetMeta,
+  report: Omit<JobReport, 'rowNumber'>,
+  linkedMachine?: Machine,
+  existingRowNumber?: number
+): Promise<SpreadsheetMeta> {
+  const activeMeta = await ensureJobReportsStructure(meta);
+  const rowValues = buildJobReportRow(report);
+
+  if (existingRowNumber) {
+    await updateRow(
+      activeMeta.spreadsheetId,
+      activeMeta.tabs.jobReports,
+      existingRowNumber,
+      'AB',
+      rowValues
+    );
+  } else {
+    await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.jobReports, [rowValues]);
+  }
+
+  if (linkedMachine && report.MachineStatusAfter) {
+    await saveMachine(
+      activeMeta,
+      {
+        MachineID: linkedMachine.MachineID,
+        CusID: linkedMachine.CusID,
+        MachineName: linkedMachine.MachineName,
+        Model: linkedMachine.Model,
+        SerialNo: linkedMachine.SerialNo,
+        Location: linkedMachine.Location,
+        PMCycleDays: linkedMachine.PMCycleDays,
+        LastPMDate: linkedMachine.LastPMDate,
+        NextPMDate: linkedMachine.NextPMDate,
+        Status: report.MachineStatusAfter,
+        Brand: linkedMachine.Brand,
+        PartNo: linkedMachine.PartNo,
+        PowerKW: linkedMachine.PowerKW,
+        VoltageV: linkedMachine.VoltageV,
+        PressureBar: linkedMachine.PressureBar,
+        AssignedTech: linkedMachine.AssignedTech,
+      },
+      linkedMachine.rowNumber
+    );
+  }
+
+  return activeMeta;
+}
+
