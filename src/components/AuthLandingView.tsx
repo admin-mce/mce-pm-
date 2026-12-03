@@ -76,16 +76,14 @@ export const AuthLandingView: React.FC<AuthLandingViewProps> = ({
                       : 'Sign in with Google'
                   }
                 />
-                {rememberedEmail && (
-                  <button
-                    type="button"
-                    onClick={() => onLogin(true)}
-                    disabled={isLoggingIn}
-                    className="min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg"
-                  >
-                    เปลี่ยนบัญชี Google อื่น
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onLogin(true)}
+                  disabled={isLoggingIn}
+                  className="min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg"
+                >
+                  เลือก / เปลี่ยนบัญชี Google อื่น
+                </button>
               </div>
 
               <div className="text-xs leading-relaxed space-y-1 max-w-xl">

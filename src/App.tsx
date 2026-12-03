@@ -60,6 +60,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [justLoggedOut, setJustLoggedOut] = useState(false);
   const [backendStatus, setBackendStatus] = useState<SheetsBackendStatus | null>(null);
   const didAutoRestoreRef = useRef(false);
 
@@ -224,13 +225,15 @@ export default function App() {
   const handleLogin = async (forceSelectAccount = false) => {
     setIsLoggingIn(true);
     setAuthError(null);
+    const shouldForceSelect = forceSelectAccount || justLoggedOut;
     try {
       const res = await googleSignIn({
-        loginHint: forceSelectAccount ? null : user?.email,
-        forceSelectAccount,
+        loginHint: shouldForceSelect ? null : user?.email,
+        forceSelectAccount: shouldForceSelect,
       });
       if (res) {
         didAutoRestoreRef.current = true;
+        setJustLoggedOut(false);
         setUser(res.user);
         setNeedsAuth(false);
         const status = await getSheetsBackendStatus(true, res.user);
@@ -249,6 +252,7 @@ export default function App() {
   const handleLogout = async () => {
     await logout();
     didAutoRestoreRef.current = false;
+    setJustLoggedOut(true);
     setUser(null);
     setNeedsAuth(true);
     setSpreadsheetMeta(null);
