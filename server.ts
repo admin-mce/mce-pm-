@@ -684,6 +684,7 @@ async function startServer() {
   app.use(express.json({ limit: '4mb' }));
 
   app.get('/api/sheets/status', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     let isAuthed = false;
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -704,6 +705,7 @@ async function startServer() {
   });
 
   app.post('/api/sheets/proxy', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     if (!SERVICE_ACCOUNT) {
       res.status(503).json({
         error: {

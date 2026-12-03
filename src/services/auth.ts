@@ -1,15 +1,21 @@
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth,
-  signInWithPopup,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
+  signInWithPopup,
   User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
 
 export const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
 
@@ -54,6 +60,7 @@ export async function getSheetsBackendStatus(
 
       const res = await fetch('/api/sheets/status', {
         credentials: 'same-origin',
+        cache: 'no-store',
         headers,
       });
       if (!res.ok) {

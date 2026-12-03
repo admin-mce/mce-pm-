@@ -63,34 +63,47 @@ export const AuthLandingView: React.FC<AuthLandingViewProps> = ({
               </div>
             )}
 
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <GoogleSignInButton
-                onClick={() => onLogin(false)}
-                disabled={isLoggingIn}
-                label={
-                  isLoggingIn
-                    ? 'กำลังเชื่อมต่อบัญชี Google...'
-                    : rememberedEmail
-                    ? `ดำเนินการต่อด้วย ${rememberedEmail}`
-                    : 'Sign in with Google'
-                }
-              />
-              {rememberedEmail ? (
-                <button
-                  type="button"
-                  onClick={() => onLogin(true)}
+            <div className="pt-2 space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <GoogleSignInButton
+                  onClick={() => onLogin(false)}
                   disabled={isLoggingIn}
-                  className="min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg"
-                >
-                  เปลี่ยนบัญชี Google อื่น
-                </button>
-              ) : (
-                <span className="text-xs text-slate-500">
-                  {isServiceAccountMode
-                    ? 'ล็อกอินครั้งเดียวใช้งานได้ตลอด หลังบ้านเชื่อมต่อ Google Sheets ให้อัตโนมัติ'
-                    : 'เข้าสู่ระบบด้วยบัญชี Google เพื่อเชื่อมต่อหรือสร้างไฟล์ Google Sheets ของคุณ'}
-                </span>
-              )}
+                  label={
+                    isLoggingIn
+                      ? 'กำลังเชื่อมต่อบัญชี Google...'
+                      : rememberedEmail
+                      ? `ดำเนินการต่อด้วย ${rememberedEmail}`
+                      : 'Sign in with Google'
+                  }
+                />
+                {rememberedEmail && (
+                  <button
+                    type="button"
+                    onClick={() => onLogin(true)}
+                    disabled={isLoggingIn}
+                    className="min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg"
+                  >
+                    เปลี่ยนบัญชี Google อื่น
+                  </button>
+                )}
+              </div>
+
+              <div className="text-xs leading-relaxed space-y-1 max-w-xl">
+                {isServiceAccountMode ? (
+                  <p className="text-emerald-700 font-medium">
+                    ระบบหลังบ้านเชื่อมต่อ Service Account สำเร็จแล้ว — กดเข้าสู่ระบบ 1 ครั้งเพื่อจำบัญชีบนเครื่องนี้ (ครั้งต่อไปเปิดแอปแล้วเข้าใช้งานได้ทันที)
+                  </p>
+                ) : (
+                  <p className="text-slate-500">
+                    เข้าสู่ระบบด้วยบัญชี Google เพื่อเชื่อมต่อหรือสร้างไฟล์ Google Sheets ของคุณ
+                  </p>
+                )}
+                {typeof window !== 'undefined' && window.self !== window.top && (
+                  <p className="text-amber-700">
+                    หมายเหตุ: ขณะนี้กำลังเปิดผ่านกรอบพรีวิวภายในหน้าต่างอื่น เบราว์เซอร์บางตัวอาจไม่บันทึกการล็อกอินข้ามการรีเฟรช — แนะนำให้เปิดลิงก์แอปในแท็บใหม่โดยตรงหรือติดตั้งลงหน้าจอมือถือ
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
