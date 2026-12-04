@@ -1,5 +1,8 @@
 import { JobReport, Machine, PMLog, TechUser, UserAccessContext } from '../types/pm';
 
+export const PM_FIELD_TEAMS = ['A', 'B', 'C', 'D', 'PC'] as const;
+export type PMFieldTeamCode = (typeof PM_FIELD_TEAMS)[number];
+
 export const PM_TEAMS = ['A', 'B', 'C', 'D', 'PC', 'MCE'] as const;
 export type PMTeamCode = (typeof PM_TEAMS)[number];
 

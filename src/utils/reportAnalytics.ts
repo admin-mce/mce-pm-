@@ -5,7 +5,7 @@ import { diffDaysFromToday, getTodayISO } from './date';
 import {
   extractAssignedTeamCode,
   normalizeTeamCode,
-  PM_TEAMS,
+  PM_FIELD_TEAMS,
 } from './access';
 
 export interface MonthlyPMStat {
@@ -176,7 +176,7 @@ export function resolveMachineTeamCode(machine: Machine, users: TechUser[]): str
   if (!raw) return 'UNASSIGNED';
 
   const explicit = extractAssignedTeamCode(raw);
-  if (explicit) return explicit;
+  if (explicit) return explicit === 'MCE' ? 'UNASSIGNED' : explicit;
 
   const lower = raw.toLowerCase();
   const matchedUser = users.find(
@@ -185,7 +185,8 @@ export function resolveMachineTeamCode(machine: Machine, users: TechUser[]): str
       (u.Email && u.Email.trim().toLowerCase() === lower)
   );
   const userTeam = normalizeTeamCode(matchedUser?.Team);
-  return userTeam || 'UNASSIGNED';
+  if (!userTeam || userTeam === 'MCE') return 'UNASSIGNED';
+  return userTeam;
 }
 
 export function resolveLogTeamCode(
@@ -196,7 +197,7 @@ export function resolveLogTeamCode(
   const techRaw = (log.Technician ?? '').trim();
   if (techRaw) {
     const explicit = extractAssignedTeamCode(techRaw);
-    if (explicit) return explicit;
+    if (explicit && explicit !== 'MCE') return explicit;
     const lower = techRaw.toLowerCase();
     const matchedUser = users.find(
       (u) =>
@@ -204,7 +205,7 @@ export function resolveLogTeamCode(
         (u.Email && u.Email.trim().toLowerCase() === lower)
     );
     const userTeam = normalizeTeamCode(matchedUser?.Team);
-    if (userTeam) return userTeam;
+    if (userTeam && userTeam !== 'MCE') return userTeam;
   }
 
   const machine = machineMap.get(log.MachineID);
@@ -241,7 +242,7 @@ export function buildTeamPerformanceStats(
     return b;
   };
 
-  PM_TEAMS.forEach((code) => ensureBucket(code));
+  PM_FIELD_TEAMS.forEach((code) => ensureBucket(code));
 
   machines.forEach((m) => {
     const code = resolveMachineTeamCode(m, users);
@@ -273,18 +274,17 @@ export function buildTeamPerformanceStats(
     if (b) b.doneThisMonth = set.size;
   });
 
-  const orderedCodes: string[] = [...PM_TEAMS];
+  const orderedCodes: string[] = [...PM_FIELD_TEAMS];
   Array.from(buckets.keys()).forEach((k) => {
-    if (!orderedCodes.includes(k)) orderedCodes.push(k);
+    if (k !== 'MCE' && !orderedCodes.includes(k)) orderedCodes.push(k);
   });
 
   return orderedCodes
     .map((k) => buckets.get(k)!)
     .filter(
       (b) =>
-        b.teamCode !== 'UNASSIGNED' ||
-        b.machineCount > 0 ||
-        b.logsCount > 0
+        b.teamCode !== 'MCE' &&
+        (b.teamCode !== 'UNASSIGNED' || b.machineCount > 0 || b.logsCount > 0)
     );
 }
 

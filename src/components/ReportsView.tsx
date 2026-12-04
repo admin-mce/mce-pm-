@@ -17,7 +17,7 @@ import {
   doesLogMatchAdminFilter,
   doesMachineMatchAdminFilter,
   formatAssignedTargetLabel,
-  PM_TEAMS,
+  PM_FIELD_TEAMS,
 } from '../utils/access';
 import { diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
 import {
@@ -228,6 +228,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(() => {
     return customers[0]?.CusID || '';
   });
+  const [includeJobsInCustomerExport, setIncludeJobsInCustomerExport] = useState<boolean>(true);
   const [printNotice, setPrintNotice] = useState<string | null>(null);
 
   const customerMap = useMemo(() => new Map(customers.map((c) => [c.CusID, c])), [customers]);
@@ -429,9 +430,41 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     () => machines.filter((m) => m.CusID === effectiveCustomerId),
     [machines, effectiveCustomerId]
   );
+  const customerMachineIdSet = useMemo(
+    () => new Set(customerMachines.map((m) => m.MachineID)),
+    [customerMachines]
+  );
   const customerLogs = useMemo(
     () => logs.filter((l) => l.CusID === effectiveCustomerId),
     [logs, effectiveCustomerId]
+  );
+  const customerJobReports = useMemo(() => {
+    if (!effectiveCustomerId) return [];
+    const targetName = (selectedCustomer?.CusName ?? '').trim().toLowerCase();
+    return jobReports
+      .filter((r) => {
+        if (r.CusID && r.CusID === effectiveCustomerId) return true;
+        if (r.MachineID && customerMachineIdSet.has(r.MachineID)) return true;
+        if (!r.CusID && targetName && r.CustomerName.trim().toLowerCase() === targetName) {
+          return true;
+        }
+        return false;
+      })
+      .sort((a, b) => {
+        const dA = a.ServiceDate || a.NotifyDate || '';
+        const dB = b.ServiceDate || b.NotifyDate || '';
+        const dCmp = dB.localeCompare(dA);
+        if (dCmp !== 0) return dCmp;
+        return b.rowNumber - a.rowNumber;
+      });
+  }, [jobReports, effectiveCustomerId, selectedCustomer, customerMachineIdSet]);
+  const customerEmergencyCount = useMemo(
+    () => customerJobReports.filter((r) => r.ReportType === 'EMERGENCY').length,
+    [customerJobReports]
+  );
+  const customerOutContractCount = useMemo(
+    () => customerJobReports.filter((r) => r.ContractStatus === 'OUT_CONTRACT').length,
+    [customerJobReports]
   );
 
   // CSV Exports
@@ -610,6 +643,53 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         .join('')}
     </tbody>
   </table>
+
+  ${
+    includeJobsInCustomerExport
+      ? `<h2 style="font-size:15px;margin-top:22px;">3. ประวัติการแจ้งซ่อมและแก้ไขปัญหา (${customerJobReports.length} ครั้ง)</h2>
+  ${
+    customerJobReports.length === 0
+      ? `<p style="font-size:12px;color:#64748b;">ยังไม่มีประวัติใบแจ้งซ่อมสำหรับลูกค้ารายนี้</p>`
+      : `<table>
+    <thead>
+      <tr>
+        <th>วันที่แจ้ง / ปิดงาน</th>
+        <th>เลขที่ใบงาน</th>
+        <th>ประเภท / สัญญา</th>
+        <th>เครื่องจักร</th>
+        <th>ปัญหาที่แจ้ง</th>
+        <th>สาเหตุ / การแก้ไข</th>
+        <th>สถานะหลังปิดงาน</th>
+        <th>ช่างผู้ปฏิบัติงาน</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${customerJobReports
+        .slice(0, 50)
+        .map(
+          (r) => `<tr>
+        <td class="num">${escapeHtml(formatThaiDate(r.ServiceDate || r.NotifyDate))}</td>
+        <td class="num">${escapeHtml(r.ReportID)}</td>
+        <td>${r.ReportType === 'EMERGENCY' ? 'EMERGENCY' : 'JOB REPORT'} · ${
+          r.ContractStatus === 'IN_CONTRACT' ? 'ในสัญญา' : 'นอกสัญญา'
+        }</td>
+        <td>${escapeHtml(
+          [r.MachineID, r.Brand, r.Model, r.SerialNo ? `S/N ${r.SerialNo}` : '']
+            .filter(Boolean)
+            .join(' ') || '—'
+        )}</td>
+        <td>${escapeHtml(r.ReportedProblem || '—')}</td>
+        <td>${escapeHtml([r.RootCause, r.ActionTaken].filter(Boolean).join(' · ') || '—')}</td>
+        <td>${escapeHtml(r.MachineStatusAfter || '—')}</td>
+        <td>${escapeHtml(r.Technician || '—')}</td>
+      </tr>`
+        )
+        .join('')}
+    </tbody>
+  </table>`
+  }`
+      : ''
+  }
 </body>
 </html>`;
 
@@ -650,7 +730,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             className="h-10 px-3 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg"
           >
             <option value="">ทุกทีม ({machines.length} เครื่อง)</option>
-            {PM_TEAMS.map((t) => (
+            {PM_FIELD_TEAMS.map((t) => (
               <option key={t} value={`__team__:${t}`}>
                 ทีม {t}
               </option>
@@ -1433,16 +1513,33 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               >
                 {customers.map((c) => {
                   const mCount = machines.filter((m) => m.CusID === c.CusID).length;
+                  const jCount = jobReports.filter(
+                    (r) =>
+                      r.CusID === c.CusID ||
+                      (!r.CusID &&
+                        r.CustomerName.trim().toLowerCase() === c.CusName.trim().toLowerCase())
+                  ).length;
                   return (
                     <option key={c.CusID + c.rowNumber} value={c.CusID}>
-                      {c.CusID} · {c.CusName} ({mCount} เครื่อง)
+                      {c.CusID} · {c.CusName} ({mCount} เครื่อง
+                      {jCount > 0 ? ` · แจ้งซ่อม ${jCount}` : ''})
                     </option>
                   );
                 })}
               </select>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeJobsInCustomerExport}
+                  onChange={(e) => setIncludeJobsInCustomerExport(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-700"
+                />
+                <span>รวมประวัติแจ้งซ่อมในรายงานส่งลูกค้า</span>
+              </label>
+
               <button
                 type="button"
                 onClick={handleExportCustomerHTML}
@@ -1463,7 +1560,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
           {selectedCustomer && (
             <>
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-xs text-slate-500">เครื่องจักรทั้งหมดของลูกค้า</div>
                   <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
@@ -1487,6 +1584,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                     {customerLogs.length} ครั้ง
                   </div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4 col-span-2 sm:col-span-1">
+                  <div className="text-xs text-slate-500">ประวัติแจ้งซ่อม / Emergency</div>
+                  <div className="text-2xl font-bold text-red-700 mt-1 tabular-nums">
+                    {customerJobReports.length} ครั้ง
+                  </div>
+                  {customerJobReports.length > 0 && (
+                    <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                      ฉุกเฉิน {customerEmergencyCount} · นอกสัญญา {customerOutContractCount}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1534,6 +1642,85 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    ประวัติการแจ้งซ่อม & งานซ่อมฉุกเฉินของลูกค้า ({customerJobReports.length} ครั้ง)
+                  </h3>
+                  {customerJobReports.length > 0 && (
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      ในสัญญา {customerJobReports.length - customerOutContractCount} · นอกสัญญา{' '}
+                      {customerOutContractCount}
+                    </span>
+                  )}
+                </div>
+                {customerJobReports.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500">
+                    ยังไม่มีประวัติใบแจ้งซ่อมสำหรับลูกค้ารายนี้
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200">
+                    {customerJobReports.slice(0, 30).map((r) => (
+                      <button
+                        key={r.ReportID + r.rowNumber}
+                        type="button"
+                        onClick={() => onViewJobReport(r)}
+                        className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-0.5 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-mono font-semibold text-slate-900">
+                              {r.ReportID}
+                            </span>
+                            <span
+                              className={`font-semibold ${
+                                r.ReportType === 'EMERGENCY' ? 'text-red-700' : 'text-blue-700'
+                              }`}
+                            >
+                              {r.ReportType === 'EMERGENCY' ? 'EMERGENCY' : 'JOB REPORT'}
+                            </span>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-slate-600 tabular-nums">
+                              {formatThaiDate(r.ServiceDate || r.NotifyDate)}
+                            </span>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-slate-600">
+                              {r.ContractStatus === 'IN_CONTRACT' ? 'ในสัญญา' : 'นอกสัญญา'}
+                            </span>
+                            {(r.MachineID || r.Model || r.SerialNo) && (
+                              <>
+                                <span className="text-slate-400">·</span>
+                                <span className="font-mono text-slate-600">
+                                  {[r.MachineID, r.Brand, r.Model, r.SerialNo ? `S/N ${r.SerialNo}` : '']
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <div className="text-sm font-medium text-slate-900 truncate">
+                            ปัญหา: {r.ReportedProblem || '—'}
+                          </div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {r.ActionTaken ? `แก้ไข: ${r.ActionTaken}` : '—'}
+                            {r.Technician ? ` · ช่าง: ${r.Technician}` : ''}
+                          </div>
+                        </div>
+                        <div className="shrink-0 flex flex-col sm:items-end gap-1">
+                          {r.MachineStatusAfter ? (
+                            <MachineStatusText status={r.MachineStatusAfter} />
+                          ) : (
+                            <span className="text-xs font-semibold text-blue-700 whitespace-nowrap">
+                              เปิดดูใบงาน →
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    ))}
                   </div>
                 )}
               </section>

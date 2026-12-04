@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckSquare, Download, Edit3, Printer, Square, X } from 'lucide-react';
+import { CheckSquare, Download, Edit3, Printer, RefreshCw, Square, X } from 'lucide-react';
 import { JobReport } from '../types/pm';
 import { formatThaiDate } from '../utils/date';
 import { downloadJobReportPrintableHtml } from '../utils/printJobReport';
@@ -8,11 +8,13 @@ import {
   SIGNATURE_VIEWBOX_HEIGHT,
   SIGNATURE_VIEWBOX_WIDTH,
 } from '../utils/signature';
+import { MachineStatusText } from './StatusIndicator';
 
 interface JobReportDetailModalProps {
   report: JobReport | null;
   canEdit?: boolean;
   onEdit?: (report: JobReport) => void;
+  onCreateFollowUp?: (report: JobReport) => void;
   onClose: () => void;
 }
 
@@ -20,6 +22,7 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
   report,
   canEdit = false,
   onEdit,
+  onCreateFollowUp,
   onClose,
 }) => {
   const [printNotice, setPrintNotice] = useState<string | null>(null);
@@ -85,6 +88,16 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canEdit && onCreateFollowUp && (
+              <button
+                type="button"
+                onClick={() => onCreateFollowUp(report)}
+                className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>อัปเดตสถานะ / งานต่อเนื่อง</span>
+              </button>
+            )}
             {canEdit && onEdit && (
               <button
                 type="button"
@@ -270,6 +283,24 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
                 </span>
               </span>
             </div>
+            {(report.MachineID || report.MachineStatusAfter) && (
+              <div className="col-span-2 sm:col-span-4 pt-2 mt-0.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                {report.MachineID && (
+                  <div>
+                    <span className="text-slate-500">รหัสเครื่องในทะเบียน: </span>
+                    <span className="font-mono font-semibold text-slate-900">
+                      {report.MachineID}
+                    </span>
+                  </div>
+                )}
+                {report.MachineStatusAfter && (
+                  <div className="inline-flex items-center gap-2">
+                    <span className="text-slate-500">อัปเดตสถานะเครื่องหลังปิดงาน:</span>
+                    <MachineStatusText status={report.MachineStatusAfter} />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Problem / Root Cause / Action Taken */}

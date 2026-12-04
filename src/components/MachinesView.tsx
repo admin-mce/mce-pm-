@@ -12,6 +12,7 @@ import {
 import {
   ConfirmationRequest,
   Customer,
+  JobReport,
   Machine,
   MachineStatus,
   PMLog,
@@ -26,7 +27,7 @@ import {
   extractAssignedTeamCode,
   formatAssignedTargetLabel,
   normalizeTeamCode,
-  PM_TEAMS,
+  PM_FIELD_TEAMS,
 } from '../utils/access';
 import { addDaysISO, diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
@@ -36,11 +37,13 @@ interface MachinesViewProps {
   customers: Customer[];
   machines: Machine[];
   logs: PMLog[];
+  jobReports?: JobReport[];
   users: TechUser[];
   access: UserAccessContext;
   onStartPMForMachine: (machineId: string) => void;
   onStartJobReportForMachine?: (machineId: string) => void;
   onViewLog: (log: PMLog) => void;
+  onViewJobReport?: (report: JobReport) => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
   onDataUpdated: () => Promise<void>;
 }
@@ -52,11 +55,13 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   customers,
   machines,
   logs,
+  jobReports = [],
   users,
   access,
   onStartPMForMachine,
   onStartJobReportForMachine,
   onViewLog,
+  onViewJobReport,
   onRequestConfirmation,
   onDataUpdated,
 }) => {
@@ -69,6 +74,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   const [editingMachine, setEditingMachine] = useState<Machine | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [historyMachine, setHistoryMachine] = useState<Machine | null>(null);
+  const [historyTab, setHistoryTab] = useState<'all' | 'job' | 'pm'>('all');
 
   // Form states for Add/Edit Machine
   const [fMachineID, setFMachineID] = useState('');
@@ -254,6 +260,61 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
     return logs.filter((l) => l.MachineID === historyMachine.MachineID);
   }, [historyMachine, logs]);
 
+  const machineJobReports = useMemo(() => {
+    if (!historyMachine) return [];
+    const targetSerial = historyMachine.SerialNo.trim().toLowerCase();
+    return jobReports.filter((r) => {
+      if (r.MachineID && r.MachineID === historyMachine.MachineID) return true;
+      if (
+        !r.MachineID &&
+        targetSerial &&
+        r.SerialNo.trim().toLowerCase() === targetSerial &&
+        (!r.CusID || r.CusID === historyMachine.CusID)
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }, [historyMachine, jobReports]);
+
+  const combinedMachineHistory = useMemo(() => {
+    type HistoryEntry =
+      | { kind: 'pm'; date: string; sortTs: string; rowNumber: number; log: PMLog }
+      | { kind: 'job'; date: string; sortTs: string; rowNumber: number; report: JobReport };
+
+    const items: HistoryEntry[] = [];
+    if (historyTab === 'all' || historyTab === 'job') {
+      machineJobReports.forEach((report) => {
+        items.push({
+          kind: 'job',
+          date: report.ServiceDate || report.NotifyDate || '',
+          sortTs: report.Timestamp || '',
+          rowNumber: report.rowNumber,
+          report,
+        });
+      });
+    }
+    if (historyTab === 'all' || historyTab === 'pm') {
+      machineLogs.forEach((log) => {
+        items.push({
+          kind: 'pm',
+          date: log.PMDate || '',
+          sortTs: log.Timestamp || '',
+          rowNumber: log.rowNumber,
+          log,
+        });
+      });
+    }
+
+    return items.sort((a, b) => {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) return dateCmp;
+      const tsCmp = b.sortTs.localeCompare(a.sortTs);
+      if (tsCmp !== 0) return tsCmp;
+      return b.rowNumber - a.rowNumber;
+    });
+  }, [historyTab, machineJobReports, machineLogs]);
+
   return (
     <div className="space-y-5 pb-20 lg:pb-6">
       {/* Toolbar */}
@@ -292,7 +353,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
               >
                 <option value="">ผู้รับผิดชอบ / ทุกทีม</option>
                 <optgroup label="กรองตามทีม">
-                  {PM_TEAMS.map((teamCode) => (
+                  {PM_FIELD_TEAMS.map((teamCode) => (
                     <option key={teamCode} value={`__team__:${teamCode}`}>
                       ทีม {teamCode}
                     </option>
@@ -447,7 +508,10 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                             )}
                             <button
                               type="button"
-                              onClick={() => setHistoryMachine(m)}
+                              onClick={() => {
+                                setHistoryTab('all');
+                                setHistoryMachine(m);
+                              }}
                               title="ประวัติ PM"
                               className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md"
                             >
@@ -537,7 +601,10 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => setHistoryMachine(m)}
+                      onClick={() => {
+                                setHistoryTab('all');
+                                setHistoryMachine(m);
+                              }}
                       className={`${
                         onStartJobReportForMachine
                           ? access.isAdmin
@@ -797,7 +864,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                 >
                   <option value="">-- ยังไม่มอบหมายทีม / ช่าง --</option>
                   <optgroup label="มอบหมายให้ทีม (ไม่ระบุคน — ทุกคนในทีมเห็นและตรวจแทนกันได้)">
-                    {PM_TEAMS.map((teamCode) => (
+                    {PM_FIELD_TEAMS.map((teamCode) => (
                       <option key={teamCode} value={`ทีม ${teamCode}`}>
                         ทีม {teamCode}
                       </option>
@@ -816,7 +883,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
                     })}
                   </optgroup>
                   {fAssignedTech &&
-                    !PM_TEAMS.some((t) => `ทีม ${t}` === fAssignedTech) &&
+                    !PM_FIELD_TEAMS.some((t) => `ทีม ${t}` === fAssignedTech) &&
                     !users.some((u) => u.users === fAssignedTech) && (
                       <option value={fAssignedTech}>{fAssignedTech}</option>
                     )}
@@ -851,52 +918,145 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
           aria-modal="true"
         >
           <div className="w-full sm:max-w-2xl max-h-[88vh] bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">
-                  ประวัติการตรวจเช็ก PM · {historyMachine.MachineID}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">{historyMachine.MachineName}</p>
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-200">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-semibold text-slate-900">
+                    ประวัติเครื่องจักร · {historyMachine.MachineID}
+                  </h3>
+                  <MachineStatusText status={historyMachine.Status} />
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  {historyMachine.MachineName}
+                  {historyMachine.SerialNo ? ` · S/N ${historyMachine.SerialNo}` : ''}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setHistoryMachine(null)}
-                className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700"
+                className="min-h-[40px] min-w-[40px] -mr-2 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+                {(
+                  [
+                    { id: 'all', label: `ทั้งหมด (${machineJobReports.length + machineLogs.length})` },
+                    { id: 'job', label: `ใบแจ้งซ่อม & สถานะ (${machineJobReports.length})` },
+                    { id: 'pm', label: `ตรวจ PM (${machineLogs.length})` },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setHistoryTab(t.id)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                      historyTab === t.id
+                        ? 'bg-blue-700 text-white'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {onStartJobReportForMachine && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const mId = historyMachine.MachineID;
+                    setHistoryMachine(null);
+                    onStartJobReportForMachine(mId);
+                  }}
+                  className="min-h-[34px] px-3 py-1 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FileWarning className="w-3.5 h-3.5" />
+                  <span>เปิดใบแจ้งซ่อม / อัปเดตสถานะ</span>
+                </button>
+              )}
+            </div>
+
             <div className="overflow-y-auto divide-y divide-slate-200">
-              {machineLogs.length === 0 ? (
+              {combinedMachineHistory.length === 0 ? (
                 <div className="p-8 text-center text-sm text-slate-500">
-                  ยังไม่มีประวัติการตรวจเช็กสำหรับเครื่องจักรนี้
+                  ยังไม่มีประวัติการตรวจเช็กหรือใบแจ้งซ่อมสำหรับเครื่องจักรนี้
                 </div>
               ) : (
-                machineLogs.map((log) => (
-                  <button
-                    key={log.LogID + log.rowNumber}
-                    type="button"
-                    onClick={() => {
-                      setHistoryMachine(null);
-                      onViewLog(log);
-                    }}
-                    className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 flex items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="text-xs font-mono text-slate-500 tabular-nums">
-                        {log.LogID} · {formatThaiDate(log.PMDate)}
+                combinedMachineHistory.map((item) => {
+                  if (item.kind === 'job') {
+                    const r = item.report;
+                    return (
+                      <button
+                        key={`job-${r.ReportID}-${r.rowNumber}`}
+                        type="button"
+                        onClick={() => {
+                          setHistoryMachine(null);
+                          onViewJobReport?.(r);
+                        }}
+                        className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-mono font-semibold text-red-700">
+                              {r.ReportID}
+                            </span>
+                            <span className="font-semibold text-slate-700">
+                              {r.ReportType === 'EMERGENCY' ? 'EMERGENCY JOB' : 'JOB REPORT'}
+                            </span>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-slate-500 tabular-nums">
+                              {formatThaiDate(r.ServiceDate || r.NotifyDate)}
+                            </span>
+                          </div>
+                          <div className="text-sm font-medium text-slate-900 truncate">
+                            ปัญหา: {r.ReportedProblem || '—'}
+                          </div>
+                          <div className="text-xs text-slate-600 line-clamp-2">
+                            {r.ActionTaken ? `แก้ไข: ${r.ActionTaken}` : '—'}
+                            {r.Technician ? ` · ช่าง: ${r.Technician}` : ''}
+                          </div>
+                        </div>
+                        <div className="shrink-0 flex flex-col sm:items-end gap-1">
+                          {r.MachineStatusAfter ? (
+                            <MachineStatusText status={r.MachineStatusAfter} />
+                          ) : (
+                            <span className="text-xs text-slate-400">ไม่เปลี่ยนสถานะ</span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  }
+
+                  const log = item.log;
+                  return (
+                    <button
+                      key={`pm-${log.LogID}-${log.rowNumber}`}
+                      type="button"
+                      onClick={() => {
+                        setHistoryMachine(null);
+                        onViewLog(log);
+                      }}
+                      className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 flex items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="text-xs font-mono text-slate-500 tabular-nums">
+                          {log.LogID} · {formatThaiDate(log.PMDate)}
+                        </div>
+                        <div className="text-sm font-medium text-slate-900 truncate">
+                          {log.PMType} · ผู้ตรวจ: {log.Technician}
+                        </div>
+                        {log.Findings && (
+                          <div className="text-xs text-slate-600 truncate">{log.Findings}</div>
+                        )}
                       </div>
-                      <div className="text-sm font-medium text-slate-900 truncate">
-                        {log.PMType} · ผู้ตรวจ: {log.Technician}
-                      </div>
-                      {log.Findings && (
-                        <div className="text-xs text-slate-600 truncate">{log.Findings}</div>
-                      )}
-                    </div>
-                    <OverallResultText result={log.OverallResult} />
-                  </button>
-                ))
+                      <OverallResultText result={log.OverallResult} />
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>

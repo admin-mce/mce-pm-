@@ -91,6 +91,7 @@ export default function App() {
   const [editingLog, setEditingLog] = useState<PMLog | null>(null);
   const [selectedJobReport, setSelectedJobReport] = useState<JobReport | null>(null);
   const [editingJobReport, setEditingJobReport] = useState<JobReport | null>(null);
+  const [followUpJobReport, setFollowUpJobReport] = useState<JobReport | null>(null);
   const [confirmationRequest, setConfirmationRequest] =
     useState<ConfirmationRequest | null>(null);
 
@@ -728,6 +729,7 @@ export default function App() {
               customers={customers}
               machines={machines}
               jobReports={jobReports}
+              logs={logs}
               users={users}
               access={userAccess}
               defaultTechnician={
@@ -735,7 +737,9 @@ export default function App() {
               }
               preselectedMachineId={preselectedJobMachineId}
               editingReport={editingJobReport}
+              followUpReport={followUpJobReport}
               onCancelEdit={() => setEditingJobReport(null)}
+              onClearFollowUp={() => setFollowUpJobReport(null)}
               onViewReport={setSelectedJobReport}
               onRequestConfirmation={setConfirmationRequest}
               onSavedSuccess={async (updatedMeta) => {
@@ -746,6 +750,7 @@ export default function App() {
                 await refreshAllData(targetMeta);
                 setPreselectedJobMachineId(null);
                 setEditingJobReport(null);
+                setFollowUpJobReport(null);
               }}
             />
           )}
@@ -756,11 +761,13 @@ export default function App() {
               customers={customers}
               machines={machines}
               logs={logs}
+              jobReports={jobReports}
               users={users}
               access={userAccess}
               onStartPMForMachine={handleStartPMForMachine}
               onStartJobReportForMachine={handleStartJobReportForMachine}
               onViewLog={setSelectedLog}
+              onViewJobReport={setSelectedJobReport}
               onRequestConfirmation={setConfirmationRequest}
               onDataUpdated={async () => {
                 await refreshAllData(spreadsheetMeta);
@@ -851,8 +858,17 @@ export default function App() {
       <JobReportDetailModal
         report={selectedJobReport}
         canEdit={canEditSelectedJobReport}
+        onCreateFollowUp={(reportToFollowUp) => {
+          setSelectedJobReport(null);
+          setPreselectedJobMachineId(null);
+          setEditingJobReport(null);
+          setFollowUpJobReport(reportToFollowUp);
+          setActiveTab('job-report');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onEdit={(reportToEdit) => {
           setSelectedJobReport(null);
+          setFollowUpJobReport(null);
           setEditingJobReport(reportToEdit);
           setActiveTab('job-report');
           window.scrollTo({ top: 0, behavior: 'smooth' });

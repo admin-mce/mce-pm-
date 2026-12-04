@@ -22,7 +22,7 @@ import {
   doesMachineMatchAdminFilter,
   formatAssignedTargetLabel,
   normalizeTeamCode,
-  PM_TEAMS,
+  PM_FIELD_TEAMS,
 } from '../utils/access';
 import { diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
 import {
@@ -289,7 +289,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 <option value="">ดูงานทั้งหมด ({machines.length} เครื่อง)</option>
                 <optgroup label="กรองตามทีม">
-                  {PM_TEAMS.map((teamCode) => (
+                  {PM_FIELD_TEAMS.map((teamCode) => (
                     <option key={teamCode} value={`__team__:${teamCode}`}>
                       คิวของ: ทีม {teamCode}
                     </option>

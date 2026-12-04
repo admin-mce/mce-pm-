@@ -35,7 +35,7 @@ import {
   extractAssignedTeamCode,
   formatAssignedTargetLabel,
   normalizeTeamCode,
-  PM_TEAMS,
+  PM_FIELD_TEAMS,
 } from '../utils/access';
 import {
   formatCheckItemsForSheet,
@@ -1331,13 +1331,13 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               <option value="">-- ยังไม่ระบุทีม --</option>
-              {PM_TEAMS.map((teamCode) => (
+              {PM_FIELD_TEAMS.map((teamCode) => (
                 <option key={teamCode} value={`ทีม ${teamCode}`}>
                   ทีม {teamCode}
                 </option>
               ))}
               {nextAssignedTech &&
-                !PM_TEAMS.some((t) => `ทีม ${t}` === nextAssignedTech) && (
+                !PM_FIELD_TEAMS.some((t) => `ทีม ${t}` === nextAssignedTech) && (
                   <option value={nextAssignedTech}>{nextAssignedTech}</option>
                 )}
             </select>

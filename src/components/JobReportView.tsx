@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckSquare,
+  Copy,
   Download,
   Edit3,
+  Eye,
   FileWarning,
   History,
   Plus,
   Printer,
+  RefreshCw,
   Search,
   Square,
 } from 'lucide-react';
@@ -18,6 +21,7 @@ import {
   JobReportType,
   Machine,
   MachineStatus,
+  PMLog,
   SpreadsheetMeta,
   TechUser,
   UserAccessContext,
@@ -28,18 +32,22 @@ import { formatThaiDate, getTodayISO } from '../utils/date';
 import { downloadJobReportPrintableHtml } from '../utils/printJobReport';
 import { formatSignatureSummaryText } from '../utils/signature';
 import { SignaturePad } from './SignaturePad';
+import { MachineStatusText, OverallResultText } from './StatusIndicator';
 
 interface JobReportViewProps {
   meta: SpreadsheetMeta;
   customers: Customer[];
   machines: Machine[];
   jobReports: JobReport[];
+  logs?: PMLog[];
   users: TechUser[];
   access: UserAccessContext;
   defaultTechnician: string;
   preselectedMachineId?: string | null;
   editingReport?: JobReport | null;
+  followUpReport?: JobReport | null;
   onCancelEdit?: () => void;
+  onClearFollowUp?: () => void;
   onViewReport: (report: JobReport) => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
   onSavedSuccess: (updatedMeta?: SpreadsheetMeta) => Promise<void>;
@@ -52,12 +60,15 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
   customers,
   machines,
   jobReports,
+  logs = [],
   users,
   access,
   defaultTechnician,
   preselectedMachineId,
   editingReport = null,
+  followUpReport = null,
   onCancelEdit,
+  onClearFollowUp,
   onViewReport,
   onRequestConfirmation,
   onSavedSuccess,
@@ -194,6 +205,12 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
       return;
     }
 
+    if (followUpReport) {
+      prefillFollowUpFromReport(followUpReport);
+      onClearFollowUp?.();
+      return;
+    }
+
     if (preselectedMachineId) {
       const m = machines.find((x) => x.MachineID === preselectedMachineId);
       if (m) {
@@ -201,7 +218,100 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
         applyMachineFields(m);
       }
     }
-  }, [activeEditReport, preselectedMachineId, machines, users, defaultTechnician]);
+  }, [activeEditReport, followUpReport, preselectedMachineId, machines, users, defaultTechnician]);
+
+  const selectedMachine = useMemo(
+    () => (selectedMachineID ? machines.find((m) => m.MachineID === selectedMachineID) : undefined),
+    [machines, selectedMachineID]
+  );
+
+  const machineJobHistory = useMemo(() => {
+    const cleanMachineId = selectedMachineID.trim();
+    const cleanSerial = (selectedMachine?.SerialNo || serialNo).trim().toLowerCase();
+    if (!cleanMachineId && !cleanSerial) return [];
+
+    return jobReports
+      .filter((r) => {
+        if (cleanMachineId && r.MachineID === cleanMachineId) return true;
+        if (
+          cleanSerial &&
+          r.SerialNo.trim().toLowerCase() === cleanSerial &&
+          (!selectedCusID || !r.CusID || r.CusID === selectedCusID)
+        ) {
+          return true;
+        }
+        return false;
+      })
+      .sort((a, b) => {
+        const dA = a.ServiceDate || a.NotifyDate || '';
+        const dB = b.ServiceDate || b.NotifyDate || '';
+        const dCmp = dB.localeCompare(dA);
+        if (dCmp !== 0) return dCmp;
+        const tsCmp = (b.Timestamp || '').localeCompare(a.Timestamp || '');
+        if (tsCmp !== 0) return tsCmp;
+        return b.rowNumber - a.rowNumber;
+      });
+  }, [jobReports, selectedMachineID, selectedMachine, serialNo, selectedCusID]);
+
+  const machineRecentPMs = useMemo(() => {
+    const cleanMachineId = selectedMachineID.trim();
+    if (!cleanMachineId || logs.length === 0) return [];
+    return logs
+      .filter((l) => l.MachineID === cleanMachineId)
+      .sort((a, b) => (b.PMDate || '').localeCompare(a.PMDate || ''))
+      .slice(0, 3);
+  }, [logs, selectedMachineID]);
+
+  function prefillFollowUpFromReport(source: JobReport) {
+    setActiveEditReport(null);
+    onCancelEdit?.();
+    setSubTab('form');
+    setReportType(source.ReportType);
+    setContractStatus(source.ContractStatus);
+    setNotifyDate(getTodayISO());
+    setReceiverName(defaultTechnician || source.ReceiverName || '');
+    setSelectedCusID(source.CusID || '');
+    setCustomerName(source.CustomerName || '');
+    setAttn(source.ATTN || '');
+    setTel(source.Tel || '');
+    setSelectedMachineID(source.MachineID || '');
+    setBrand(source.Brand || 'KAESER');
+    setModel(source.Model || '');
+    setSerialNo(source.SerialNo || '');
+    setPartNo(source.PartNo || '');
+    setVoltageV(source.VoltageV || '');
+    setPowerKW(source.PowerKW || '');
+    setPressureBar(source.PressureBar || '');
+    setTotalHrs(source.TotalHrs || '');
+    setLoadHrs(source.LoadHrs || '');
+    setReportedProblem(
+      source.ReportedProblem
+        ? `[ติดตามผลจาก ${source.ReportID}] ${source.ReportedProblem}`
+        : `ติดตามงานจาก ${source.ReportID}`
+    );
+    setRootCause(source.RootCause || '');
+    setActionTaken('');
+    setMachineStatusAfter('');
+    setTechnician(defaultTechnician || source.Technician || users[0]?.users || '');
+    setIsCustomTechnician(false);
+    setTechnicianSignature('');
+    setSignatureName('');
+    setServiceDate(getTodayISO());
+    setFormError(null);
+  }
+
+  const copyDetailsFromHistory = (r: JobReport) => {
+    setReportedProblem(
+      r.ReportedProblem
+        ? `[อ้างอิง ${r.ReportID}] ${r.ReportedProblem}`
+        : `ติดตามงานจาก ${r.ReportID}`
+    );
+    if (r.RootCause) setRootCause(r.RootCause);
+    if (r.TotalHrs && !totalHrs) setTotalHrs(r.TotalHrs);
+    if (r.LoadHrs && !loadHrs) setLoadHrs(r.LoadHrs);
+    if (r.ATTN && !attn) setAttn(r.ATTN);
+    if (r.Tel && !tel) setTel(r.Tel);
+  };
 
   const resetFormForNew = () => {
     setActiveEditReport(null);
@@ -266,12 +376,17 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
   const buildGeneratedReportId = (): string => {
     const prefix = reportType === 'EMERGENCY' ? 'EMR' : 'JOB';
     const datePart = (notifyDate || getTodayISO()).replace(/-/g, '');
-    const suffix = String(jobReports.length + 1).padStart(3, '0');
-    return `${prefix}-${datePart}-${suffix}`;
+    const existingIds = new Set(jobReports.map((r) => r.ReportID));
+    let seq = jobReports.length + 1;
+    let candidate = `${prefix}-${datePart}-${String(seq).padStart(3, '0')}`;
+    while (existingIds.has(candidate)) {
+      seq += 1;
+      candidate = `${prefix}-${datePart}-${String(seq).padStart(3, '0')}`;
+    }
+    return candidate;
   };
 
-  const handleSubmitClick = (e: React.FormEvent) => {
-    e.preventDefault();
+  const triggerSubmitConfirmation = (asNewHistoryEntry: boolean) => {
     setFormError(null);
     setSavedReport(null);
 
@@ -292,7 +407,11 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
       ? machines.find((m) => m.MachineID === selectedMachineID)
       : undefined;
 
-    const reportId = activeEditReport?.ReportID || buildGeneratedReportId();
+    const isEditingExistingRow = Boolean(activeEditReport?.rowNumber) && !asNewHistoryEntry;
+    const reportId = isEditingExistingRow
+      ? activeEditReport!.ReportID
+      : buildGeneratedReportId();
+
     const payload: Omit<JobReport, 'rowNumber'> = {
       ReportID: reportId,
       Timestamp: new Date().toISOString(),
@@ -324,15 +443,15 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
       MachineStatusAfter: linkedMachine ? machineStatusAfter : '',
     };
 
-    const isEditing = Boolean(activeEditReport?.rowNumber);
-
     onRequestConfirmation({
-      title: isEditing
+      title: isEditingExistingRow
         ? `ยืนยันแก้ไขใบงาน ${reportId}`
+        : asNewHistoryEntry && activeEditReport
+        ? `บันทึกประวัติใบงานใหม่ (${reportId}) — เก็บใบงานเดิม ${activeEditReport.ReportID} ไว้`
         : `ยืนยันบันทึก ${reportType === 'EMERGENCY' ? 'EMERGENCY JOB REPORT' : 'JOB REPORT'}`,
-      description: isEditing
+      description: isEditingExistingRow
         ? `ระบบจะอัปเดตข้อมูลใบงาน ${reportId} ในแท็บ "${meta.tabs.jobReports}" บน Google Sheet`
-        : `ระบบจะบันทึกรายงานเข้าแท็บ "${meta.tabs.jobReports}" บน Google Sheet (สร้างแท็บอัตโนมัติหากยังไม่มี)`,
+        : `ระบบจะบันทึกรายงานใหม่เข้าแท็บ "${meta.tabs.jobReports}" บน Google Sheet เพื่อเก็บเป็นประวัติต่อเนื่อง`,
       sheetTabSummary:
         linkedMachine && payload.MachineStatusAfter
           ? `แท็บ ${meta.tabs.jobReports} และอัปเดตสถานะเครื่อง ${linkedMachine.MachineID}`
@@ -352,30 +471,43 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
             .filter(Boolean)
             .join(' ') || '—',
         },
+        ...(linkedMachine && payload.MachineStatusAfter
+          ? [
+              {
+                label: `อัปเดตสถานะ ${linkedMachine.MachineID}`,
+                value: payload.MachineStatusAfter,
+              },
+            ]
+          : []),
         { label: 'ปัญหาที่รับแจ้ง', value: payload.ReportedProblem },
         { label: 'ช่างผู้ปฏิบัติงาน', value: payload.Technician || '—' },
         { label: 'ลายเซ็นลูกค้า', value: formatSignatureSummaryText(payload.SignatureName) },
       ],
-      confirmLabel: isEditing ? 'บันทึกการแก้ไข' : 'ยืนยันบันทึก Job Report',
+      confirmLabel: isEditingExistingRow ? 'บันทึกการแก้ไข' : 'ยืนยันบันทึก Job Report',
       onConfirm: async () => {
         const updatedMeta = await submitJobReport(
           meta,
           payload,
           linkedMachine,
-          activeEditReport?.rowNumber
+          isEditingExistingRow ? activeEditReport?.rowNumber : undefined
         );
         await onSavedSuccess(updatedMeta);
         const finalReport: JobReport = {
           ...payload,
-          rowNumber: activeEditReport?.rowNumber ?? 0,
+          rowNumber: isEditingExistingRow ? activeEditReport?.rowNumber ?? 0 : 0,
         };
         setSavedReport(finalReport);
-        if (!isEditing) {
+        if (!isEditingExistingRow) {
           resetFormForNew();
           setSavedReport(finalReport);
         }
       },
     });
+  };
+
+  const handleSubmitClick = (e: React.FormEvent) => {
+    e.preventDefault();
+    triggerSubmitConfirmation(false);
   };
 
   // Visible job reports filtered by RBAC & search
@@ -397,6 +529,7 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
         r.ReportID,
         r.CustomerName,
         r.CusID,
+        r.MachineID,
         r.Brand,
         r.Model,
         r.SerialNo,
@@ -405,6 +538,7 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
         r.ActionTaken,
         r.Technician,
         r.ReceiverName,
+        r.MachineStatusAfter ?? '',
       ]
         .join(' ')
         .toLowerCase();
@@ -674,6 +808,22 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
                   </select>
                 </div>
               </div>
+
+              {selectedMachine && (
+                <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-slate-500">สถานะปัจจุบันในทะเบียน:</span>
+                    <MachineStatusText status={selectedMachine.Status} />
+                  </div>
+                  <span className="text-slate-600 tabular-nums">
+                    มีประวัติใบแจ้งซ่อมเดิม{' '}
+                    <strong className="text-slate-900">{machineJobHistory.length}</strong> รายการ
+                    {machineRecentPMs.length > 0
+                      ? ` · ตรวจ PM ล่าสุด ${formatThaiDate(machineRecentPMs[0].PMDate)}`
+                      : ''}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* CUSTOMER / ATTN / Tel */}
@@ -855,22 +1005,153 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
               />
             </div>
 
-            {selectedMachineID && (
-              <div className="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    อัปเดตสถานะเครื่องจักร ({selectedMachineID}) หลังปิดงาน
-                  </label>
-                  <select
-                    value={machineStatusAfter}
-                    onChange={(e) => setMachineStatusAfter(e.target.value as MachineStatus | '')}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  >
-                    <option value="">ไม่เปลี่ยนสถานะเดิมในทะเบียน</option>
-                    <option value="Normal">Normal (ซ่อมเสร็จ พร้อมใช้งาน)</option>
-                    <option value="Attention">Attention (ต้องติดตาม / รอเปลี่ยนอะไหล่)</option>
-                    <option value="Breakdown">Breakdown (ชำรุด / หยุดใช้งาน)</option>
-                  </select>
+            {(selectedMachineID || machineJobHistory.length > 0) && (
+              <div className="pt-3 border-t border-slate-200 space-y-4">
+                {selectedMachineID && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          อัปเดตสถานะเครื่องจักร ({selectedMachineID}) หลังปิดงาน
+                        </label>
+                        {selectedMachine && (
+                          <div className="inline-flex items-center gap-1 text-[11px]">
+                            <span className="text-slate-500">สถานะปัจจุบัน:</span>
+                            <MachineStatusText status={selectedMachine.Status} />
+                          </div>
+                        )}
+                      </div>
+                      <select
+                        value={machineStatusAfter}
+                        onChange={(e) => setMachineStatusAfter(e.target.value as MachineStatus | '')}
+                        className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      >
+                        <option value="">ไม่เปลี่ยนสถานะเดิมในทะเบียน</option>
+                        <option value="Normal">Normal (ซ่อมเสร็จ พร้อมใช้งาน)</option>
+                        <option value="Attention">Attention (ต้องติดตาม / รอเปลี่ยนอะไหล่)</option>
+                        <option value="Breakdown">Breakdown (ชำรุด / หยุดใช้งาน)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {/* Previous Job Report & Status History for this machine */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
+                  <div className="px-3.5 py-2.5 bg-slate-100/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                      <History className="w-4 h-4 text-blue-700 shrink-0" />
+                      <span>
+                        ประวัติเดิมที่เคยกรอก & การอัปเดตสถานะเครื่อง{' '}
+                        {selectedMachineID || serialNo} ({machineJobHistory.length})
+                      </span>
+                    </div>
+                    {machineRecentPMs.length > 0 && (
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                        <span>PM ล่าสุด {formatThaiDate(machineRecentPMs[0].PMDate)}:</span>
+                        <OverallResultText result={machineRecentPMs[0].OverallResult} />
+                      </div>
+                    )}
+                  </div>
+
+                  {machineJobHistory.length === 0 ? (
+                    <div className="p-3.5 text-xs text-slate-500">
+                      ยังไม่มีประวัติใบแจ้งซ่อมเดิมสำหรับเครื่องนี้
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200 max-h-72 overflow-y-auto bg-white">
+                      {machineJobHistory.map((r) => {
+                        const isCurrentlyEditing = activeEditReport?.ReportID === r.ReportID;
+                        return (
+                          <div
+                            key={`hist-${r.ReportID}-${r.rowNumber}`}
+                            className={`p-3.5 space-y-1.5 ${
+                              isCurrentlyEditing ? 'bg-blue-50/50' : ''
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <span className="font-mono font-bold text-slate-900">
+                                  {r.ReportID}
+                                </span>
+                                {isCurrentlyEditing && (
+                                  <span className="text-[11px] font-semibold text-blue-700">
+                                    (กำลังแก้ไขใบงานนี้)
+                                  </span>
+                                )}
+                                <span
+                                  className={`font-semibold ${
+                                    r.ReportType === 'EMERGENCY'
+                                      ? 'text-red-700'
+                                      : 'text-blue-700'
+                                  }`}
+                                >
+                                  {r.ReportType === 'EMERGENCY' ? 'EMERGENCY' : 'JOB'}
+                                </span>
+                                <span className="text-slate-400">·</span>
+                                <span className="text-slate-600 tabular-nums">
+                                  {formatThaiDate(r.ServiceDate || r.NotifyDate)}
+                                </span>
+                                {r.MachineStatusAfter && (
+                                  <>
+                                    <span className="text-slate-400">·</span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="text-slate-500">อัปเดตสถานะ:</span>
+                                      <MachineStatusText status={r.MachineStatusAfter} />
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onViewReport(r)}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md inline-flex items-center gap-1"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>ดูใบงาน</span>
+                                </button>
+                                {!isCurrentlyEditing && (
+                                  <button
+                                    type="button"
+                                    onClick={() => copyDetailsFromHistory(r)}
+                                    className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1"
+                                  >
+                                    <Copy className="w-3 h-3" />
+                                    <span>ดึงข้อความเดิม</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="text-xs text-slate-800 space-y-0.5">
+                              <div>
+                                <span className="font-semibold text-slate-600">ปัญหาที่แจ้ง: </span>
+                                <span>{r.ReportedProblem || '—'}</span>
+                              </div>
+                              {r.RootCause && (
+                                <div>
+                                  <span className="font-semibold text-slate-600">สาเหตุ: </span>
+                                  <span>{r.RootCause}</span>
+                                </div>
+                              )}
+                              <div>
+                                <span className="font-semibold text-slate-600">การแก้ไข: </span>
+                                <span>{r.ActionTaken || '—'}</span>
+                              </div>
+                              {(r.Technician || r.TotalHrs || r.LoadHrs) && (
+                                <div className="text-[11px] text-slate-500 tabular-nums pt-0.5">
+                                  {r.Technician ? `ช่าง: ${r.Technician}` : ''}
+                                  {r.TotalHrs ? ` · Total ${r.TotalHrs} Hrs.` : ''}
+                                  {r.LoadHrs ? ` · Load ${r.LoadHrs} Hrs.` : ''}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -969,19 +1250,29 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
 
             <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-200">
               {activeEditReport && (
-                <button
-                  type="button"
-                  onClick={resetFormForNew}
-                  className="min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
-                >
-                  ยกเลิกการแก้ไข
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={resetFormForNew}
+                    className="min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                  >
+                    ยกเลิกการแก้ไข
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerSubmitConfirmation(true)}
+                    className="min-h-[46px] px-4 py-2.5 text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>บันทึกเป็นประวัติครั้งใหม่ (เก็บใบงานเดิมไว้)</span>
+                  </button>
+                </>
               )}
               <button
                 type="submit"
                 className="min-h-[46px] px-6 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
               >
-                {activeEditReport ? 'บันทึกการแก้ไข Job Report' : 'บันทึก Job Report ลง Google Sheet'}
+                {activeEditReport ? 'บันทึกการแก้ไขใบงานเดิม' : 'บันทึก Job Report ลง Google Sheet'}
               </button>
             </div>
           </div>
@@ -1060,6 +1351,11 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
 
                     <div className="text-sm font-semibold text-slate-900 truncate">
                       {r.CustomerName}
+                      {r.MachineID && (
+                        <span className="ml-2 font-mono text-xs font-semibold text-slate-500">
+                          [{r.MachineID}]
+                        </span>
+                      )}
                       {(r.Brand || r.Model || r.SerialNo) && (
                         <span className="font-normal text-slate-600">
                           {' '}
@@ -1074,6 +1370,13 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
                       <strong className="text-slate-700">ปัญหา:</strong> {r.ReportedProblem || '—'}{' '}
                       {r.ActionTaken ? `· แก้ไข: ${r.ActionTaken}` : ''}
                     </div>
+
+                    {r.MachineStatusAfter && (
+                      <div className="flex items-center gap-1.5 text-xs pt-0.5">
+                        <span className="text-slate-500">อัปเดตสถานะเครื่อง:</span>
+                        <MachineStatusText status={r.MachineStatusAfter} />
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1084,6 +1387,17 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>ดู / พิมพ์</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        prefillFollowUpFromReport(r);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>อัปเดตสถานะ / งานต่อเนื่อง</span>
                     </button>
                     <button
                       type="button"
