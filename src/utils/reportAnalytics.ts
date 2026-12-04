@@ -1,5 +1,5 @@
 import { MCE_SPEC_BY_ORDER } from '../data/mceChecklistSchema';
-import { Customer, Machine, PMCheckItemEntry, PMLog, TechUser } from '../types/pm';
+import { Customer, JobReport, Machine, PMCheckItemEntry, PMLog, TechUser } from '../types/pm';
 import { parseCheckItemsField } from './checkItemsFormat';
 import { diffDaysFromToday, getTodayISO } from './date';
 import {
@@ -457,3 +457,22 @@ export function downloadCSV(
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export function getParentCaseReportId(
+  report: Pick<JobReport, 'ReportedProblem'>
+): string | null {
+  const text = (report.ReportedProblem || '').trim();
+  if (!text) return null;
+  const match = text.match(
+    /^(?:\[(?:ติดตามผลจาก|อ้างอิง)\s+([^\]]+)\]|ติดตามงานจาก\s+(\S+))/i
+  );
+  const parentId = (match?.[1] || match?.[2] || '').trim();
+  return parentId || null;
+}
+
+export function isFollowUpJobReport(
+  report: Pick<JobReport, 'ReportedProblem'>
+): boolean {
+  return Boolean(getParentCaseReportId(report));
+}
+

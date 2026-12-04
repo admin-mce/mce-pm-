@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { CheckSquare, Download, Edit3, Printer, RefreshCw, Square, X } from 'lucide-react';
+import { CheckSquare, Download, Edit3, Loader2, Printer, RefreshCw, Square, X } from 'lucide-react';
 import { JobReport } from '../types/pm';
 import { formatThaiDate } from '../utils/date';
-import { downloadJobReportPrintableHtml } from '../utils/printJobReport';
+import { downloadJobReportPdf, printJobReportViaIframe } from '../utils/printJobReport';
 import {
   parseSignature,
   SIGNATURE_VIEWBOX_HEIGHT,
@@ -26,9 +26,11 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
   onClose,
 }) => {
   const [printNotice, setPrintNotice] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<'pdf' | 'print' | null>(null);
 
   useEffect(() => {
     setPrintNotice(null);
+    setBusyAction(null);
   }, [report?.ReportID]);
 
   if (!report) return null;
@@ -38,36 +40,40 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
   const isEmergency = report.ReportType === 'EMERGENCY';
   const isInContract = report.ContractStatus === 'IN_CONTRACT';
 
-  const handleDownloadReport = () => {
-    const filename = downloadJobReportPrintableHtml(report);
-    setPrintNotice(
-      `ดาวน์โหลดไฟล์ใบงาน ${filename} เรียบร้อยแล้ว สามารถเปิดไฟล์แล้วกดพิมพ์หรือบันทึกเป็น PDF ได้ทันที`
-    );
+  const handleDownloadPdf = async () => {
+    if (busyAction) return;
+    setBusyAction('pdf');
+    setPrintNotice(null);
+    try {
+      const filename = await downloadJobReportPdf(report);
+      setPrintNotice(`ดาวน์โหลดไฟล์ PDF ขนาด A4 (${filename}) เรียบร้อยแล้ว`);
+    } catch (err) {
+      setPrintNotice(
+        err instanceof Error ? err.message : 'ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองใหม่อีกครั้ง'
+      );
+    } finally {
+      setBusyAction(null);
+    }
   };
 
-  const handlePrintClick = () => {
+  const handlePrintClick = async () => {
+    if (busyAction) return;
+    setBusyAction('print');
     setPrintNotice(null);
-    let printTriggered = false;
-    const onBeforePrint = () => {
-      printTriggered = true;
-    };
-    window.addEventListener('beforeprint', onBeforePrint, { once: true });
-
     try {
-      window.print();
-    } catch {
-      printTriggered = false;
-    }
-
-    window.setTimeout(() => {
-      window.removeEventListener('beforeprint', onBeforePrint);
-      if (!printTriggered) {
-        const filename = downloadJobReportPrintableHtml(report);
+      const res = await printJobReportViaIframe(report);
+      if (!res.printed && res.fallbackPdfFilename) {
         setPrintNotice(
-          `หน้าต่างแสดงตัวอย่างนี้บล็อกหน้าต่างสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ ${filename} ให้แทน — เปิดไฟล์ที่ดาวน์โหลดเพื่อสั่งพิมพ์/บันทึกเป็น PDF ได้เลย`
+          `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`
         );
       }
-    }, 350);
+    } catch (err) {
+      setPrintNotice(
+        err instanceof Error ? err.message : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน'
+      );
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   return (
@@ -110,19 +116,29 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
             )}
             <button
               type="button"
-              onClick={handleDownloadReport}
-              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              onClick={handleDownloadPdf}
+              disabled={busyAction !== null}
+              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Download className="w-4 h-4" />
-              <span>ดาวน์โหลดไฟล์พิมพ์</span>
+              {busyAction === 'pdf' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              <span>ดาวน์โหลด PDF (A4)</span>
             </button>
             <button
               type="button"
               onClick={handlePrintClick}
-              className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              disabled={busyAction !== null}
+              className="min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Printer className="w-4 h-4" />
-              <span>พิมพ์ใบงาน MCE</span>
+              {busyAction === 'print' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Printer className="w-4 h-4" />
+              )}
+              <span>พิมพ์ A4</span>
             </button>
             <button
               type="button"

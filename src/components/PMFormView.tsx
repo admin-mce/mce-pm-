@@ -2,11 +2,15 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ClipboardCheck,
+  Download,
+  Loader2,
   MapPin,
   MessageSquarePlus,
   Phone,
+  Printer,
   Search,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   MCE_CHECKLIST_SPECS,
@@ -43,6 +47,7 @@ import {
 } from '../utils/checkItemsFormat';
 import { formatSignatureSummaryText } from '../utils/signature';
 import { addDaysISO, formatThaiDate, getTodayISO } from '../utils/date';
+import { downloadMCEPdf, printMCEViaIframe } from '../utils/printReport';
 import { PMLog } from '../types/pm';
 import { SignaturePad } from './SignaturePad';
 
@@ -112,6 +117,14 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const [showValidation, setShowValidation] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [lastSavedSnapshot, setLastSavedSnapshot] = useState<{
+    log: PMLog;
+    machine?: Machine;
+    customer?: Customer;
+    items: PMCheckItemEntry[];
+  } | null>(null);
+  const [pdfBusyAction, setPdfBusyAction] = useState<'pdf' | 'print' | null>(null);
+  const [postSaveNotice, setPostSaveNotice] = useState<string | null>(null);
 
   // Merge Google Sheet checklist rows with MCE structured measurement specs
   const resolvedRows: ResolvedChecklistRow[] = useMemo(() => {
@@ -617,7 +630,19 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               checkEntries
             );
 
+        const savedSnapshot = {
+          log: {
+            rowNumber: editingLog?.rowNumber ?? 0,
+            ...logPayload,
+          },
+          machine: machineWithUpdatedTeam,
+          customer: selectedCustomer,
+          items: checkEntries.map((item) => ({ ...item })),
+        };
+
         await onSavedSuccess(updatedMeta);
+        setLastSavedSnapshot(savedSnapshot);
+        setPostSaveNotice(null);
         setSavedBanner(
           isEdit
             ? `แก้ไขใบงาน ${logId} สำหรับเครื่อง ${selectedMachine.MachineID} ใน Google Sheets เรียบร้อยแล้ว`
@@ -646,6 +671,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
             }))
           );
         }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       },
     });
   };
@@ -666,6 +692,123 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     setTechnicianSignature('');
     setFormError(null);
     onCancelEdit?.();
+  };
+
+  const buildDraftSnapshotFromForm = () => {
+    if (!selectedMachine) {
+      setFormError('กรุณาเลือกเครื่องจักรก่อนดาวน์โหลด PDF หรือสั่งพิมพ์');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return null;
+    }
+
+    const meterSummary = [
+      totalHrs.trim() ? `Total: ${totalHrs.trim()} Hrs` : '',
+      loadHrs.trim() ? `Load: ${loadHrs.trim()} Hrs` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const draftLog: PMLog = {
+      rowNumber: editingLog?.rowNumber ?? 0,
+      LogID:
+        editingLog?.LogID ||
+        `PM-${(pmDate || getTodayISO()).replace(/-/g, '')}-DRAFT`,
+      Timestamp: editingLog?.Timestamp || new Date().toLocaleString('th-TH'),
+      PMDate: pmDate || getTodayISO(),
+      MachineID: selectedMachine.MachineID,
+      CusID: selectedMachine.CusID,
+      Technician: technician.trim(),
+      PMType: pmType,
+      OverallResult: overallResult || 'PASS',
+      CheckItemsJSON: formatCheckItemsForSheet(checkEntries),
+      MeterReading: meterSummary,
+      Findings: findings.trim(),
+      ActionTaken: actionTaken.trim(),
+      NextPMDate: nextPMDate,
+      SignatureName: signatureName.trim(),
+      TechnicianSignature: technicianSignature.trim(),
+      ATTN: attn.trim(),
+      Term: term.trim(),
+      TotalHrs: totalHrs.trim(),
+      LoadHrs: loadHrs.trim(),
+    };
+
+    return {
+      log: draftLog,
+      machine: {
+        ...selectedMachine,
+        AssignedTech: nextAssignedTech.trim() || selectedMachine.AssignedTech,
+      },
+      customer: selectedCustomer,
+      items: checkEntries.map((item) => ({ ...item })),
+    };
+  };
+
+  const handleDownloadPdfForSnapshot = async (
+    snapshot: {
+      log: PMLog;
+      machine?: Machine;
+      customer?: Customer;
+      items: PMCheckItemEntry[];
+    } | null,
+    isFromSavedBanner: boolean
+  ) => {
+    if (!snapshot || pdfBusyAction) return;
+    setFormError(null);
+    setPdfBusyAction('pdf');
+    if (isFromSavedBanner) setPostSaveNotice(null);
+    try {
+      const filename = await downloadMCEPdf(
+        snapshot.log,
+        snapshot.machine,
+        snapshot.customer,
+        snapshot.items
+      );
+      if (isFromSavedBanner) {
+        setPostSaveNotice(`ดาวน์โหลดไฟล์ PDF ขนาด A4 (${filename}) เรียบร้อยแล้ว`);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองใหม่อีกครั้ง';
+      if (isFromSavedBanner) setPostSaveNotice(msg);
+      else setFormError(msg);
+    } finally {
+      setPdfBusyAction(null);
+    }
+  };
+
+  const handlePrintForSnapshot = async (
+    snapshot: {
+      log: PMLog;
+      machine?: Machine;
+      customer?: Customer;
+      items: PMCheckItemEntry[];
+    } | null,
+    isFromSavedBanner: boolean
+  ) => {
+    if (!snapshot || pdfBusyAction) return;
+    setFormError(null);
+    setPdfBusyAction('print');
+    if (isFromSavedBanner) setPostSaveNotice(null);
+    try {
+      const res = await printMCEViaIframe(
+        snapshot.log,
+        snapshot.machine,
+        snapshot.customer,
+        snapshot.items
+      );
+      if (!res.printed && res.fallbackPdfFilename) {
+        const msg = `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`;
+        if (isFromSavedBanner) setPostSaveNotice(msg);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน';
+      if (isFromSavedBanner) setPostSaveNotice(msg);
+      else setFormError(msg);
+    } finally {
+      setPdfBusyAction(null);
+    }
   };
 
   return (
@@ -693,9 +836,74 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
       )}
 
       {savedBanner && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center gap-2.5">
-          <Check className="w-4 h-4 shrink-0" />
-          <span>{savedBanner}</span>
+        <div className="p-4 sm:p-5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Check className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="font-semibold text-emerald-900">{savedBanner}</div>
+                {lastSavedSnapshot && (
+                  <div className="text-xs text-emerald-700 mt-0.5">
+                    {lastSavedSnapshot.customer?.CusName || lastSavedSnapshot.log.CusID} ·{' '}
+                    {lastSavedSnapshot.machine?.Model ||
+                      lastSavedSnapshot.machine?.MachineName ||
+                      lastSavedSnapshot.log.MachineID}{' '}
+                    · สามารถดาวน์โหลด PDF หรือสั่งพิมพ์ขนาด A4 ได้ทันที
+                  </div>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSavedBanner(null);
+                setLastSavedSnapshot(null);
+                setPostSaveNotice(null);
+              }}
+              aria-label="ปิดข้อความ"
+              className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-emerald-700 hover:bg-emerald-100 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {lastSavedSnapshot && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleDownloadPdfForSnapshot(lastSavedSnapshot, true)}
+                disabled={pdfBusyAction !== null}
+                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {pdfBusyAction === 'pdf' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>ดาวน์โหลด PDF (A4)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePrintForSnapshot(lastSavedSnapshot, true)}
+                disabled={pdfBusyAction !== null}
+                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {pdfBusyAction === 'print' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Printer className="w-4 h-4" />
+                )}
+                <span>พิมพ์ A4</span>
+              </button>
+            </div>
+          )}
+
+          {postSaveNotice && (
+            <div className="p-3 rounded-lg bg-white border border-emerald-200 text-xs text-slate-800">
+              {postSaveNotice}
+            </div>
+          )}
         </div>
       )}
 
@@ -1364,25 +1572,56 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           <SignaturePad value={signatureName} onChange={setSignatureName} />
         </div>
 
-        <div className="pt-2 flex flex-col sm:flex-row sm:justify-end gap-2.5">
-          {editingLog && onCancelEdit && (
+        <div className="pt-2 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={resetAfterCancelEdit}
-              className="w-full sm:w-auto min-h-[48px] px-5 py-3 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl inline-flex items-center justify-center transition-colors"
+              onClick={() => handleDownloadPdfForSnapshot(buildDraftSnapshotFromForm(), false)}
+              disabled={pdfBusyAction !== null}
+              className="flex-1 sm:flex-none min-h-[48px] px-4 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
             >
-              ยกเลิกการแก้ไข
+              {pdfBusyAction === 'pdf' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              <span>ดาวน์โหลด PDF (A4)</span>
             </button>
-          )}
-          <button
-            type="submit"
-            className="w-full sm:w-auto min-h-[48px] px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
-          >
-            <ClipboardCheck className="w-4 h-4" />
-            <span>
-              {editingLog ? 'บันทึกการแก้ไขใบงาน PM ลง Google Sheets' : 'บันทึกใบงาน PM ลง Google Sheets'}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => handlePrintForSnapshot(buildDraftSnapshotFromForm(), false)}
+              disabled={pdfBusyAction !== null}
+              className="flex-1 sm:flex-none min-h-[48px] px-4 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+            >
+              {pdfBusyAction === 'print' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Printer className="w-4 h-4" />
+              )}
+              <span>พิมพ์ A4</span>
+            </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            {editingLog && onCancelEdit && (
+              <button
+                type="button"
+                onClick={resetAfterCancelEdit}
+                className="w-full sm:w-auto min-h-[48px] px-5 py-3 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl inline-flex items-center justify-center transition-colors"
+              >
+                ยกเลิกการแก้ไข
+              </button>
+            )}
+            <button
+              type="submit"
+              className="w-full sm:w-auto min-h-[48px] px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              <span>
+                {editingLog ? 'บันทึกการแก้ไขใบงาน PM ลง Google Sheets' : 'บันทึกใบงาน PM ลง Google Sheets'}
+              </span>
+            </button>
+          </div>
         </div>
       </section>
     </form>

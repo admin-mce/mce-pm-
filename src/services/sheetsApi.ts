@@ -17,7 +17,7 @@ import {
   SpreadsheetMeta,
   TechUser,
 } from '../types/pm';
-import { addDaysISO, getTodayISO } from '../utils/date';
+import { addDaysISO, getTodayISO, normalizeSheetDateToISO } from '../utils/date';
 import { normalizeTeamCode } from '../utils/access';
 import {
   buildLogItemRows,
@@ -324,10 +324,19 @@ async function authorizedFetch(url: string, options: RequestInit = {}) {
       if (res.status === 403) {
         const isGooglePermissionErr =
           rawMessage.toLowerCase().includes('caller does not have permission') ||
+          rawMessage.toLowerCase().includes('permission_denied') ||
           rawMessage.toLowerCase().includes('the caller does not have permission');
-        if (isGooglePermissionErr && backendStatus.serviceAccountEmail) {
+        if (isGooglePermissionErr) {
+          const latestStatus = backendStatus.serviceAccountEmail
+            ? backendStatus
+            : await getSheetsBackendStatus(true);
+          if (latestStatus.serviceAccountEmail) {
+            throw new Error(
+              `Service Account (${latestStatus.serviceAccountEmail}) ยังไม่มีสิทธิ์เปิดไฟล์ Google Sheet นี้ — กรุณาให้เจ้าของไฟล์กด Share (แชร์) ให้อีเมล ${latestStatus.serviceAccountEmail} เป็น Editor ก่อนครับ`
+            );
+          }
           throw new Error(
-            `Service Account (${backendStatus.serviceAccountEmail}) ยังไม่มีสิทธิ์เปิดไฟล์ Google Sheet นี้ — กรุณาให้เจ้าของไฟล์กด Share (แชร์) ให้อีเมล ${backendStatus.serviceAccountEmail} เป็น Editor ก่อนครับ`
+            'บัญชี Service Account ยังไม่มีสิทธิ์เปิดไฟล์ Google Sheet นี้ — กรุณาให้เจ้าของไฟล์กด Share (แชร์) สิทธิ์ Editor ให้กับอีเมล Service Account ของระบบก่อนครับ'
           );
         }
         throw new Error(rawMessage);
@@ -402,7 +411,7 @@ async function authorizedFetch(url: string, options: RequestInit = {}) {
 
 export function extractSpreadsheetId(input: string): string {
   const trimmed = input.trim();
-  const match = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  const match = trimmed.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9-_]+)/);
   if (match && match[1]) {
     return match[1];
   }
@@ -867,8 +876,8 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
         SerialNo: (row[4] ?? '').trim(),
         Location: (row[5] ?? '').trim(),
         PMCycleDays: Math.max(1, Number.parseInt(row[6] ?? '30', 10) || 30),
-        LastPMDate: (row[7] ?? '').trim(),
-        NextPMDate: (row[8] ?? '').trim(),
+        LastPMDate: normalizeSheetDateToISO(row[7]),
+        NextPMDate: normalizeSheetDateToISO(row[8]),
         Status: status,
         Brand: (row[10] ?? '').trim(),
         PartNo: (row[11] ?? '').trim(),
@@ -890,7 +899,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
         rowNumber: idx + 2,
         LogID: (row[0] ?? '').trim(),
         Timestamp: (row[1] ?? '').trim(),
-        PMDate: (row[2] ?? '').trim(),
+        PMDate: normalizeSheetDateToISO(row[2]),
         MachineID: (row[3] ?? '').trim(),
         CusID: (row[4] ?? '').trim(),
         Technician: (row[5] ?? '').trim(),
@@ -900,7 +909,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
         MeterReading: (row[9] ?? '').trim(),
         Findings: (row[10] ?? '').trim(),
         ActionTaken: (row[11] ?? '').trim(),
-        NextPMDate: (row[12] ?? '').trim(),
+        NextPMDate: normalizeSheetDateToISO(row[12]),
         SignatureName: (row[13] ?? '').trim(),
         ATTN: (row[14] ?? '').trim(),
         Term: (row[15] ?? '').trim(),
@@ -931,7 +940,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
         Timestamp: (row[1] ?? '').trim(),
         ReportType: reportType,
         ContractStatus: contractStatus,
-        NotifyDate: (row[4] ?? '').trim(),
+        NotifyDate: normalizeSheetDateToISO(row[4]),
         ReceiverName: (row[5] ?? '').trim(),
         CusID: (row[6] ?? '').trim(),
         CustomerName: (row[7] ?? '').trim(),
@@ -953,7 +962,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
         Technician: (row[23] ?? '').trim(),
         TechnicianSignature: (row[24] ?? '').trim(),
         SignatureName: (row[25] ?? '').trim(),
-        ServiceDate: (row[26] ?? '').trim(),
+        ServiceDate: normalizeSheetDateToISO(row[26]),
         MachineStatusAfter: machineStatusAfter,
       };
     })

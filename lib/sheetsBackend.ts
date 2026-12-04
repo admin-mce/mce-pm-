@@ -515,14 +515,25 @@ function isValidSpreadsheetId(id: string): boolean {
 const ALLOWED_PROXY_METHODS = new Set(['GET', 'POST', 'PUT']);
 const ALLOWED_QUERY_KEYS = new Set(['fields', 'ranges', 'valueInputOption', 'insertDataOption']);
 
-function buildValidatedSheetsUrl(payload: ProxyPayload): {
-  method: 'GET' | 'POST' | 'PUT';
-  spreadsheetId: string | null;
-  endpoint: string;
-  targetUrl: string;
-} | null {
+type ValidatedSheetsUrlResult =
+  | {
+      ok: true;
+      method: 'GET' | 'POST' | 'PUT';
+      spreadsheetId: string | null;
+      endpoint: string;
+      targetUrl: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      message: string;
+    };
+
+function buildValidatedSheetsUrl(payload: ProxyPayload): ValidatedSheetsUrlResult {
   const method = (payload.method || 'GET').toUpperCase();
-  if (!ALLOWED_PROXY_METHODS.has(method)) return null;
+  if (!ALLOWED_PROXY_METHODS.has(method)) {
+    return { ok: false, status: 400, message: 'Method ไม่ถูกต้อง' };
+  }
 
   const spreadsheetId = payload.spreadsheetId ? payload.spreadsheetId.trim() : null;
   const endpoint = typeof payload.endpoint === 'string' ? payload.endpoint : '';
@@ -533,14 +544,15 @@ function buildValidatedSheetsUrl(payload: ProxyPayload): {
     endpoint.includes('#') ||
     endpoint.includes('\\')
   ) {
-    return null;
+    return { ok: false, status: 400, message: 'รูปแบบ Endpoint ไม่ถูกต้อง' };
   }
 
   if (!spreadsheetId) {
     if (method !== 'POST' || endpoint !== '') {
-      return null;
+      return { ok: false, status: 400, message: 'ไม่พบ Spreadsheet ID ที่ต้องการเชื่อมต่อ' };
     }
     return {
+      ok: true,
       method: 'POST',
       spreadsheetId: null,
       endpoint: '',
@@ -549,11 +561,20 @@ function buildValidatedSheetsUrl(payload: ProxyPayload): {
   }
 
   if (!isValidSpreadsheetId(spreadsheetId)) {
-    return null;
+    return {
+      ok: false,
+      status: 400,
+      message:
+        'รูปแบบลิงก์หรือ Spreadsheet ID ไม่ถูกต้อง กรุณาวาง URL ของ Google Sheet ให้ครบถ้วน',
+    };
   }
 
   if (ALLOWED_SPREADSHEET_SET && !ALLOWED_SPREADSHEET_SET.has(spreadsheetId)) {
-    return null;
+    return {
+      ok: false,
+      status: 403,
+      message: `Spreadsheet ID (${spreadsheetId}) ยังไม่อยู่ในรายการ ALLOWED_SPREADSHEET_IDS ของระบบหลังบ้าน — กรุณาเพิ่ม ID นี้ใน Secrets หรือลบตัวแปร ALLOWED_SPREADSHEET_IDS ออกเพื่ออนุญาตไฟล์อื่นที่แชร์ให้ Service Account`,
+    };
   }
 
   const validEndpoint =
@@ -564,16 +585,22 @@ function buildValidatedSheetsUrl(payload: ProxyPayload): {
     /^\/values\/[^/]+(:append|:clear)?$/.test(endpoint);
 
   if (!validEndpoint) {
-    return null;
+    return { ok: false, status: 400, message: 'Endpoint ของ Google Sheets ไม่รองรับ' };
   }
 
   const search = new URLSearchParams();
   if (Array.isArray(payload.query)) {
     for (const pair of payload.query) {
-      if (!Array.isArray(pair) || pair.length !== 2) return null;
+      if (!Array.isArray(pair) || pair.length !== 2) {
+        return { ok: false, status: 400, message: 'พารามิเตอร์ query ไม่ถูกต้อง' };
+      }
       const [key, val] = pair;
-      if (typeof key !== 'string' || typeof val !== 'string') return null;
-      if (!ALLOWED_QUERY_KEYS.has(key)) return null;
+      if (typeof key !== 'string' || typeof val !== 'string') {
+        return { ok: false, status: 400, message: 'พารามิเตอร์ query ไม่ถูกต้อง' };
+      }
+      if (!ALLOWED_QUERY_KEYS.has(key)) {
+        return { ok: false, status: 400, message: `ไม่อนุญาตพารามิเตอร์ ${key}` };
+      }
       search.append(key, val);
     }
   }
@@ -581,6 +608,7 @@ function buildValidatedSheetsUrl(payload: ProxyPayload): {
   const qs = search.toString();
   const base = `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}${endpoint}`;
   return {
+    ok: true,
     method: method as 'GET' | 'POST' | 'PUT',
     spreadsheetId,
     endpoint,
@@ -778,9 +806,9 @@ export async function handleSheetsProxyRequest(
   }
 
   const validated = buildValidatedSheetsUrl(payload);
-  if (!validated) {
-    res.status(400).json({
-      error: { message: 'คำขอเชื่อมต่อ Google Sheets ไม่ถูกต้องหรือไม่อยู่ในรายการที่อนุญาต' },
+  if (!validated.ok) {
+    res.status(validated.status).json({
+      error: { message: validated.message },
     });
     return;
   }

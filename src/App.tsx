@@ -92,6 +92,11 @@ export default function App() {
   const [selectedJobReport, setSelectedJobReport] = useState<JobReport | null>(null);
   const [editingJobReport, setEditingJobReport] = useState<JobReport | null>(null);
   const [followUpJobReport, setFollowUpJobReport] = useState<JobReport | null>(null);
+  const [jobReportNavIntent, setJobReportNavIntent] = useState<{
+    subTab: 'form' | 'history';
+    monthOnly: boolean;
+    nonce: number;
+  } | null>(null);
   const [confirmationRequest, setConfirmationRequest] =
     useState<ConfirmationRequest | null>(null);
 
@@ -278,12 +283,14 @@ export default function App() {
   };
 
   const handleSpreadsheetReady = async (meta: SpreadsheetMeta) => {
+    setRestoreError(null);
     localStorage.setItem(LAST_SPREADSHEET_STORAGE_KEY, meta.spreadsheetId);
     setSpreadsheetMeta(meta);
     await refreshAllData(meta);
   };
 
   const handleSwitchSpreadsheet = () => {
+    setRestoreError(null);
     localStorage.removeItem(LAST_SPREADSHEET_STORAGE_KEY);
     setSpreadsheetMeta(null);
     setCustomers([]);
@@ -303,7 +310,16 @@ export default function App() {
 
   const handleStartJobReportForMachine = (machineId: string) => {
     setEditingJobReport(null);
+    setJobReportNavIntent({ subTab: 'form', monthOnly: false, nonce: Date.now() });
     setPreselectedJobMachineId(machineId);
+    setActiveTab('job-report');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenJobReportHistory = (monthOnly = false) => {
+    setEditingJobReport(null);
+    setPreselectedJobMachineId(null);
+    setJobReportNavIntent({ subTab: 'history', monthOnly, nonce: Date.now() });
     setActiveTab('job-report');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -514,7 +530,12 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  if (item.id === 'job-report') {
+                    setJobReportNavIntent({ subTab: 'form', monthOnly: false, nonce: Date.now() });
+                  }
+                  setActiveTab(item.id);
+                }}
                 className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-blue-50 text-blue-700 font-semibold'
@@ -678,7 +699,13 @@ export default function App() {
               onStartPMForMachine={handleStartPMForMachine}
               onViewLog={setSelectedLog}
               onViewJobReport={setSelectedJobReport}
-              onNavigateTab={setActiveTab}
+              onOpenJobReportHistory={handleOpenJobReportHistory}
+              onNavigateTab={(tab) => {
+                if (tab === 'job-report') {
+                  setJobReportNavIntent({ subTab: 'form', monthOnly: false, nonce: Date.now() });
+                }
+                setActiveTab(tab);
+              }}
             />
           )}
 
@@ -738,6 +765,7 @@ export default function App() {
               preselectedMachineId={preselectedJobMachineId}
               editingReport={editingJobReport}
               followUpReport={followUpJobReport}
+              navIntent={jobReportNavIntent}
               onCancelEdit={() => setEditingJobReport(null)}
               onClearFollowUp={() => setFollowUpJobReport(null)}
               onViewReport={setSelectedJobReport}
@@ -820,7 +848,12 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  if (item.id === 'job-report') {
+                    setJobReportNavIntent({ subTab: 'form', monthOnly: false, nonce: Date.now() });
+                  }
+                  setActiveTab(item.id);
+                }}
                 className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-0.5 transition-colors ${
                   active ? 'text-blue-700' : 'text-slate-500 hover:text-slate-900'
                 }`}

@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   Database,
   FilePlus2,
   Link2,
@@ -16,7 +18,7 @@ import {
   SheetsAuthError,
 } from '../services/sheetsApi';
 
-import { SheetsBackendStatus } from '../services/auth';
+import { getSheetsBackendStatus, SheetsBackendStatus } from '../services/auth';
 
 interface SheetSetupScreenProps {
   userEmail: string;
@@ -34,7 +36,7 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
   userName,
   initialSpreadsheetInput = '',
   initialError = null,
-  backendStatus = null,
+  backendStatus: initialBackendStatus = null,
   onSpreadsheetReady,
   onRequestConfirmation,
   onLogout,
@@ -48,6 +50,17 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
   const [createError, setCreateError] = useState<string | null>(null);
   const [connectError, setConnectError] = useState<string | null>(initialError);
   const [needsReauth, setNeedsReauth] = useState(false);
+  const [copiedSaEmail, setCopiedSaEmail] = useState(false);
+  const [backendStatus, setBackendStatus] = useState<SheetsBackendStatus | null>(
+    initialBackendStatus
+  );
+
+  useEffect(() => {
+    setBackendStatus(initialBackendStatus);
+    if (!initialBackendStatus || (initialBackendStatus.mode === 'service_account' && !initialBackendStatus.serviceAccountEmail)) {
+      void getSheetsBackendStatus(true).then((s) => setBackendStatus(s));
+    }
+  }, [initialBackendStatus]);
 
   const handleCreateNew = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -331,15 +344,35 @@ export const SheetSetupScreen: React.FC<SheetSetupScreenProps> = ({
 
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-600 space-y-1.5 leading-relaxed">
                 <div className="font-semibold text-slate-800">หมายเหตุการเชื่อมต่อไฟล์เดิม:</div>
-                {backendStatus?.mode === 'service_account' && backendStatus.serviceAccountEmail ? (
-                  <p>
-                    • โหมด <strong>Service Account (ล็อกอินครั้งเดียวถาวร)</strong>: ต้องให้เจ้าของไฟล์กด{' '}
-                    <strong>Share (แชร์)</strong> สิทธิ์ <strong>Editor</strong> ให้กับอีเมลบอท{' '}
-                    <code className="font-mono text-blue-700 break-all">
-                      {backendStatus.serviceAccountEmail}
-                    </code>{' '}
-                    ก่อน
-                  </p>
+                {backendStatus?.mode === 'service_account' ? (
+                  <div className="space-y-1.5">
+                    <p>
+                      • โหมด <strong>Service Account (ล็อกอินครั้งเดียวถาวร)</strong>: ต้องให้เจ้าของไฟล์กด{' '}
+                      <strong>Share (แชร์)</strong> สิทธิ์ <strong>Editor</strong> ให้กับอีเมล Service Account{' '}
+                      {backendStatus.serviceAccountEmail ? (
+                        <code className="font-mono text-blue-700 break-all">
+                          {backendStatus.serviceAccountEmail}
+                        </code>
+                      ) : (
+                        <strong>ของระบบ</strong>
+                      )}{' '}
+                      ก่อน (ไม่ใช่แชร์แค่เมลส่วนตัว)
+                    </p>
+                    {backendStatus.serviceAccountEmail && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(backendStatus.serviceAccountEmail!);
+                          setCopiedSaEmail(true);
+                          setTimeout(() => setCopiedSaEmail(false), 2000);
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-white border border-blue-200 hover:bg-blue-50 rounded-md inline-flex items-center gap-1"
+                      >
+                        {copiedSaEmail ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedSaEmail ? 'คัดลอกอีเมลแล้ว!' : 'คัดลอกอีเมล Service Account เพื่อนำไปกด Share'}</span>
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <p>
                     • ต้องให้เจ้าของไฟล์กด <strong>Share (แชร์)</strong> สิทธิ์ <strong>Editor</strong>{' '}

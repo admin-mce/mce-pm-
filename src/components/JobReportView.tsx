@@ -7,11 +7,13 @@ import {
   Eye,
   FileWarning,
   History,
+  Loader2,
   Plus,
   Printer,
   RefreshCw,
   Search,
   Square,
+  X,
 } from 'lucide-react';
 import {
   ConfirmationRequest,
@@ -29,7 +31,7 @@ import {
 import { submitJobReport } from '../services/sheetsApi';
 import { doesJobReportBelongToUser, doesMachineBelongToUser } from '../utils/access';
 import { formatThaiDate, getTodayISO } from '../utils/date';
-import { downloadJobReportPrintableHtml } from '../utils/printJobReport';
+import { downloadJobReportPdf, printJobReportViaIframe } from '../utils/printJobReport';
 import { formatSignatureSummaryText } from '../utils/signature';
 import { SignaturePad } from './SignaturePad';
 import { MachineStatusText, OverallResultText } from './StatusIndicator';
@@ -46,6 +48,11 @@ interface JobReportViewProps {
   preselectedMachineId?: string | null;
   editingReport?: JobReport | null;
   followUpReport?: JobReport | null;
+  navIntent?: {
+    subTab: 'form' | 'history';
+    monthOnly: boolean;
+    nonce: number;
+  } | null;
   onCancelEdit?: () => void;
   onClearFollowUp?: () => void;
   onViewReport: (report: JobReport) => void;
@@ -67,13 +74,14 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
   preselectedMachineId,
   editingReport = null,
   followUpReport = null,
+  navIntent = null,
   onCancelEdit,
   onClearFollowUp,
   onViewReport,
   onRequestConfirmation,
   onSavedSuccess,
 }) => {
-  const [subTab, setSubTab] = useState<JobSubTab>('form');
+  const [subTab, setSubTab] = useState<JobSubTab>(navIntent?.subTab ?? 'form');
   const [showAllMachinesForTech, setShowAllMachinesForTech] = useState(false);
 
   const [reportType, setReportType] = useState<JobReportType>('EMERGENCY');
@@ -111,6 +119,8 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
   const [activeEditReport, setActiveEditReport] = useState<JobReport | null>(editingReport);
   const [formError, setFormError] = useState<string | null>(null);
   const [savedReport, setSavedReport] = useState<JobReport | null>(null);
+  const [pdfBusyAction, setPdfBusyAction] = useState<'pdf' | 'print' | null>(null);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
 
   // History filters
   const [historyQuery, setHistoryQuery] = useState('');
@@ -118,10 +128,19 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
   const [historyContractFilter, setHistoryContractFilter] = useState<'ALL' | JobContractStatus>(
     'ALL'
   );
+  const [historyPeriodFilter, setHistoryPeriodFilter] = useState<'ALL' | 'THIS_MONTH'>(
+    navIntent?.monthOnly ? 'THIS_MONTH' : 'ALL'
+  );
 
   useEffect(() => {
     setActiveEditReport(editingReport);
   }, [editingReport]);
+
+  useEffect(() => {
+    if (!navIntent) return;
+    setSubTab(navIntent.subTab);
+    setHistoryPeriodFilter(navIntent.monthOnly ? 'THIS_MONTH' : 'ALL');
+  }, [navIntent]);
 
   const customerMap = useMemo(
     () => new Map(customers.map((c) => [c.CusID, c])),
@@ -412,6 +431,15 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
       ? activeEditReport!.ReportID
       : buildGeneratedReportId();
 
+    let finalProblem = reportedProblem.trim();
+    if (
+      asNewHistoryEntry &&
+      activeEditReport?.ReportID &&
+      !/^(?:\[(?:ติดตามผลจาก|อ้างอิง)\s+|ติดตามงานจาก\s+)/i.test(finalProblem)
+    ) {
+      finalProblem = `[ติดตามผลจาก ${activeEditReport.ReportID}] ${finalProblem}`;
+    }
+
     const payload: Omit<JobReport, 'rowNumber'> = {
       ReportID: reportId,
       Timestamp: new Date().toISOString(),
@@ -433,7 +461,7 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
       PressureBar: pressureBar.trim(),
       TotalHrs: totalHrs.trim(),
       LoadHrs: loadHrs.trim(),
-      ReportedProblem: reportedProblem.trim(),
+      ReportedProblem: finalProblem,
       RootCause: rootCause.trim(),
       ActionTaken: actionTaken.trim(),
       Technician: technician.trim(),
@@ -497,10 +525,12 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
           rowNumber: isEditingExistingRow ? activeEditReport?.rowNumber ?? 0 : 0,
         };
         setSavedReport(finalReport);
+        setPdfNotice(null);
         if (!isEditingExistingRow) {
           resetFormForNew();
           setSavedReport(finalReport);
         }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       },
     });
   };
@@ -510,6 +540,93 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
     triggerSubmitConfirmation(false);
   };
 
+  const buildDraftReportFromForm = (): JobReport | null => {
+    if (!customerName.trim()) {
+      setFormError('กรุณาระบุชื่อลูกค้า (CUSTOMER) ก่อนดาวน์โหลด PDF หรือสั่งพิมพ์');
+      return null;
+    }
+    const datePart = (notifyDate || getTodayISO()).replace(/-/g, '');
+    return {
+      rowNumber: activeEditReport?.rowNumber ?? 0,
+      ReportID: activeEditReport?.ReportID || `JOB-${datePart}-DRAFT`,
+      Timestamp: activeEditReport?.Timestamp || new Date().toISOString(),
+      ReportType: reportType,
+      ContractStatus: contractStatus,
+      NotifyDate: notifyDate || getTodayISO(),
+      ReceiverName: receiverName.trim(),
+      CusID: selectedCusID.trim(),
+      CustomerName: customerName.trim(),
+      ATTN: attn.trim(),
+      Tel: tel.trim(),
+      MachineID: selectedMachineID.trim(),
+      Brand: brand.trim(),
+      Model: model.trim(),
+      SerialNo: serialNo.trim(),
+      PartNo: partNo.trim(),
+      VoltageV: voltageV.trim(),
+      PowerKW: powerKW.trim(),
+      PressureBar: pressureBar.trim(),
+      TotalHrs: totalHrs.trim(),
+      LoadHrs: loadHrs.trim(),
+      ReportedProblem: reportedProblem.trim(),
+      RootCause: rootCause.trim(),
+      ActionTaken: actionTaken.trim(),
+      Technician: technician.trim(),
+      TechnicianSignature: technicianSignature,
+      SignatureName: signatureName,
+      ServiceDate: serviceDate || notifyDate || getTodayISO(),
+      MachineStatusAfter: selectedMachineID ? machineStatusAfter : '',
+    };
+  };
+
+  const handleDownloadPdfForReport = async (
+    target: JobReport | null,
+    fromSavedBanner: boolean
+  ) => {
+    if (!target || pdfBusyAction) return;
+    setFormError(null);
+    setPdfBusyAction('pdf');
+    if (fromSavedBanner) setPdfNotice(null);
+    try {
+      const filename = await downloadJobReportPdf(target);
+      if (fromSavedBanner) {
+        setPdfNotice(`ดาวน์โหลดไฟล์ PDF ขนาด A4 (${filename}) เรียบร้อยแล้ว`);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองใหม่อีกครั้ง';
+      if (fromSavedBanner) setPdfNotice(msg);
+      else setFormError(msg);
+    } finally {
+      setPdfBusyAction(null);
+    }
+  };
+
+  const handlePrintForReport = async (
+    target: JobReport | null,
+    fromSavedBanner: boolean
+  ) => {
+    if (!target || pdfBusyAction) return;
+    setFormError(null);
+    setPdfBusyAction('print');
+    if (fromSavedBanner) setPdfNotice(null);
+    try {
+      const res = await printJobReportViaIframe(target);
+      if (!res.printed && res.fallbackPdfFilename && fromSavedBanner) {
+        setPdfNotice(
+          `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`
+        );
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน';
+      if (fromSavedBanner) setPdfNotice(msg);
+      else setFormError(msg);
+    } finally {
+      setPdfBusyAction(null);
+    }
+  };
+
   // Visible job reports filtered by RBAC & search
   const visibleReports = useMemo(() => {
     return jobReports.filter((r) =>
@@ -517,9 +634,15 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
     );
   }, [jobReports, access, assignedMachineIds, users]);
 
+  const currentMonthPrefix = getTodayISO().slice(0, 7);
+
   const filteredReports = useMemo(() => {
     const q = historyQuery.trim().toLowerCase();
     return visibleReports.filter((r) => {
+      if (historyPeriodFilter === 'THIS_MONTH') {
+        const refDate = r.ServiceDate || r.NotifyDate || '';
+        if (!refDate.startsWith(currentMonthPrefix)) return false;
+      }
       if (historyTypeFilter !== 'ALL' && r.ReportType !== historyTypeFilter) return false;
       if (historyContractFilter !== 'ALL' && r.ContractStatus !== historyContractFilter) {
         return false;
@@ -544,7 +667,14 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [visibleReports, historyQuery, historyTypeFilter, historyContractFilter]);
+  }, [
+    visibleReports,
+    historyQuery,
+    historyTypeFilter,
+    historyContractFilter,
+    historyPeriodFilter,
+    currentMonthPrefix,
+  ]);
 
   return (
     <div className="space-y-5 pb-20 lg:pb-8">
@@ -590,28 +720,56 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
       </div>
 
       {savedReport && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-sm text-emerald-900">
-            บันทึกใบงาน <strong className="font-mono">{savedReport.ReportID}</strong> ({savedReport.CustomerName}) ลง Google Sheet เรียบร้อยแล้ว
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-sm text-emerald-900">
+              บันทึกใบงาน <strong className="font-mono">{savedReport.ReportID}</strong> ({savedReport.CustomerName}) ลง Google Sheet เรียบร้อยแล้ว
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleDownloadPdfForReport(savedReport, true)}
+                disabled={pdfBusyAction !== null}
+                className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {pdfBusyAction === 'pdf' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>ดาวน์โหลด PDF (A4)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePrintForReport(savedReport, true)}
+                disabled={pdfBusyAction !== null}
+                className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {pdfBusyAction === 'print' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Printer className="w-3.5 h-3.5" />
+                )}
+                <span>พิมพ์ A4</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSavedReport(null);
+                  setPdfNotice(null);
+                }}
+                aria-label="ปิดข้อความ"
+                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-emerald-700 hover:bg-emerald-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onViewReport(savedReport)}
-              className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>ดู / พิมพ์ใบงาน MCE</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => downloadJobReportPrintableHtml(savedReport)}
-              className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-100 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>โหลดไฟล์</span>
-            </button>
-          </div>
+          {pdfNotice && (
+            <div className="p-2.5 rounded-lg bg-white border border-emerald-200 text-xs text-slate-800">
+              {pdfNotice}
+            </div>
+          )}
         </div>
       )}
 
@@ -1248,32 +1406,63 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-200">
-              {activeEditReport && (
-                <>
-                  <button
-                    type="button"
-                    onClick={resetFormForNew}
-                    className="min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
-                  >
-                    ยกเลิกการแก้ไข
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => triggerSubmitConfirmation(true)}
-                    className="min-h-[46px] px-4 py-2.5 text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg inline-flex items-center gap-1.5 transition-colors"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    <span>บันทึกเป็นประวัติครั้งใหม่ (เก็บใบงานเดิมไว้)</span>
-                  </button>
-                </>
-              )}
-              <button
-                type="submit"
-                className="min-h-[46px] px-6 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
-              >
-                {activeEditReport ? 'บันทึกการแก้ไขใบงานเดิม' : 'บันทึก Job Report ลง Google Sheet'}
-              </button>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-200">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPdfForReport(buildDraftReportFromForm(), false)}
+                  disabled={pdfBusyAction !== null}
+                  className="flex-1 sm:flex-none min-h-[46px] px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  {pdfBusyAction === 'pdf' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>ดาวน์โหลด PDF (A4)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintForReport(buildDraftReportFromForm(), false)}
+                  disabled={pdfBusyAction !== null}
+                  className="flex-1 sm:flex-none min-h-[46px] px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  {pdfBusyAction === 'print' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Printer className="w-4 h-4" />
+                  )}
+                  <span>พิมพ์ A4</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                {activeEditReport && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={resetFormForNew}
+                      className="min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                    >
+                      ยกเลิกการแก้ไข
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => triggerSubmitConfirmation(true)}
+                      className="min-h-[46px] px-4 py-2.5 text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>บันทึกเป็นประวัติครั้งใหม่ (เก็บใบงานเดิมไว้)</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="submit"
+                  className="min-h-[46px] px-6 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+                >
+                  {activeEditReport ? 'บันทึกการแก้ไขใบงานเดิม' : 'บันทึก Job Report ลง Google Sheet'}
+                </button>
+              </div>
             </div>
           </div>
         </form>
@@ -1293,6 +1482,16 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
               />
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <select
+                value={historyPeriodFilter}
+                onChange={(e) =>
+                  setHistoryPeriodFilter(e.target.value as 'ALL' | 'THIS_MONTH')
+                }
+                className="min-h-[42px] px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg"
+              >
+                <option value="ALL">ทุกช่วงเวลา ({visibleReports.length})</option>
+                <option value="THIS_MONTH">เฉพาะเดือนนี้</option>
+              </select>
               <select
                 value={historyTypeFilter}
                 onChange={(e) => setHistoryTypeFilter(e.target.value as 'ALL' | JobReportType)}

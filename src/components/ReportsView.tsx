@@ -29,6 +29,8 @@ import {
   downloadCSV,
   extractMachineTelemetrySeries,
   getLatestOilTypeForMachine,
+  getParentCaseReportId,
+  isFollowUpJobReport,
   MachineTelemetryPoint,
 } from '../utils/reportAnalytics';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
@@ -279,18 +281,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   }, [jobReports, yearFilter, teamFilter, filteredMachineIds]);
 
   const jobStats = useMemo(() => {
-    const emergencyCount = filteredJobReports.filter((r) => r.ReportType === 'EMERGENCY').length;
-    const inContractCount = filteredJobReports.filter(
+    const primaryReports = filteredJobReports.filter((r) => !isFollowUpJobReport(r));
+    const followUpCount = filteredJobReports.length - primaryReports.length;
+    const emergencyCount = primaryReports.filter((r) => r.ReportType === 'EMERGENCY').length;
+    const inContractCount = primaryReports.filter(
       (r) => r.ContractStatus === 'IN_CONTRACT'
     ).length;
-    const outContractCount = filteredJobReports.length - inContractCount;
+    const outContractCount = primaryReports.length - inContractCount;
 
     const recurringMap = new Map<
       string,
       {
         customerName: string;
         machineLabel: string;
-        totalJobs: number;
+        totalCases: number;
+        followUpVisits: number;
         emergencyJobs: number;
         outContractJobs: number;
         latestDate: string;
@@ -305,20 +310,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const key = `${cusKey.toLowerCase()}||${machineLabel.toLowerCase()}`;
       const existing = recurringMap.get(key);
       const dateStr = r.ServiceDate || r.NotifyDate || '';
+      const isFollowUp = isFollowUpJobReport(r);
+
       if (!existing) {
         recurringMap.set(key, {
           customerName: cusKey,
           machineLabel: machineLabel || 'ไม่ระบุรุ่นเครื่อง',
-          totalJobs: 1,
-          emergencyJobs: r.ReportType === 'EMERGENCY' ? 1 : 0,
-          outContractJobs: r.ContractStatus === 'OUT_CONTRACT' ? 1 : 0,
+          totalCases: isFollowUp ? 0 : 1,
+          followUpVisits: isFollowUp ? 1 : 0,
+          emergencyJobs: !isFollowUp && r.ReportType === 'EMERGENCY' ? 1 : 0,
+          outContractJobs: !isFollowUp && r.ContractStatus === 'OUT_CONTRACT' ? 1 : 0,
           latestDate: dateStr,
           latestProblem: r.ReportedProblem || '',
         });
       } else {
-        existing.totalJobs += 1;
-        if (r.ReportType === 'EMERGENCY') existing.emergencyJobs += 1;
-        if (r.ContractStatus === 'OUT_CONTRACT') existing.outContractJobs += 1;
+        if (isFollowUp) {
+          existing.followUpVisits += 1;
+        } else {
+          existing.totalCases += 1;
+          if (r.ReportType === 'EMERGENCY') existing.emergencyJobs += 1;
+          if (r.ContractStatus === 'OUT_CONTRACT') existing.outContractJobs += 1;
+        }
         if (dateStr.localeCompare(existing.latestDate) > 0) {
           existing.latestDate = dateStr;
           existing.latestProblem = r.ReportedProblem || existing.latestProblem;
@@ -327,10 +339,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     });
 
     const recurringSites = Array.from(recurringMap.values()).sort(
-      (a, b) => b.totalJobs - a.totalJobs || b.emergencyJobs - a.emergencyJobs
+      (a, b) =>
+        b.totalCases - a.totalCases ||
+        b.emergencyJobs - a.emergencyJobs ||
+        b.followUpVisits - a.followUpVisits
     );
 
     return {
+      primaryCaseCount: primaryReports.length,
+      followUpCount,
       emergencyCount,
       inContractCount,
       outContractCount,
@@ -458,13 +475,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         return b.rowNumber - a.rowNumber;
       });
   }, [jobReports, effectiveCustomerId, selectedCustomer, customerMachineIdSet]);
-  const customerEmergencyCount = useMemo(
-    () => customerJobReports.filter((r) => r.ReportType === 'EMERGENCY').length,
+  const customerPrimaryJobs = useMemo(
+    () => customerJobReports.filter((r) => !isFollowUpJobReport(r)),
     [customerJobReports]
   );
+  const customerFollowUpCount = customerJobReports.length - customerPrimaryJobs.length;
+  const customerEmergencyCount = useMemo(
+    () => customerPrimaryJobs.filter((r) => r.ReportType === 'EMERGENCY').length,
+    [customerPrimaryJobs]
+  );
   const customerOutContractCount = useMemo(
-    () => customerJobReports.filter((r) => r.ContractStatus === 'OUT_CONTRACT').length,
-    [customerJobReports]
+    () => customerPrimaryJobs.filter((r) => r.ContractStatus === 'OUT_CONTRACT').length,
+    [customerPrimaryJobs]
   );
 
   // CSV Exports
@@ -784,7 +806,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           }`}
         >
           <FileWarning className="w-4 h-4" />
-          <span>งานแจ้งซ่อม & Emergency ({filteredJobReports.length})</span>
+          <span>
+            งานแจ้งซ่อม & Emergency ({jobStats.primaryCaseCount} เคส
+            {jobStats.followUpCount > 0 ? ` · ติดตาม ${jobStats.followUpCount}` : ''})
+          </span>
         </button>
         <button
           type="button"
@@ -1586,13 +1611,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   </div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-4 col-span-2 sm:col-span-1">
-                  <div className="text-xs text-slate-500">ประวัติแจ้งซ่อม / Emergency</div>
+                  <div className="text-xs text-slate-500">เคสแจ้งซ่อม / Emergency</div>
                   <div className="text-2xl font-bold text-red-700 mt-1 tabular-nums">
-                    {customerJobReports.length} ครั้ง
+                    {customerPrimaryJobs.length} เคส
                   </div>
                   {customerJobReports.length > 0 && (
                     <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                       ฉุกเฉิน {customerEmergencyCount} · นอกสัญญา {customerOutContractCount}
+                      {customerFollowUpCount > 0 ? ` · ติดตามผล ${customerFollowUpCount}` : ''}
                     </div>
                   )}
                 </div>
@@ -1649,11 +1675,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                 <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900">
-                    ประวัติการแจ้งซ่อม & งานซ่อมฉุกเฉินของลูกค้า ({customerJobReports.length} ครั้ง)
+                    ประวัติการแจ้งซ่อม & ติดตามงานของลูกค้า ({customerPrimaryJobs.length} เคส
+                    {customerFollowUpCount > 0 ? ` · ${customerJobReports.length} ใบงาน` : ''})
                   </h3>
-                  {customerJobReports.length > 0 && (
+                  {customerPrimaryJobs.length > 0 && (
                     <span className="text-xs text-slate-500 tabular-nums">
-                      ในสัญญา {customerJobReports.length - customerOutContractCount} · นอกสัญญา{' '}
+                      ในสัญญา {customerPrimaryJobs.length - customerOutContractCount} · นอกสัญญา{' '}
                       {customerOutContractCount}
                     </span>
                   )}
@@ -1771,9 +1798,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-              <div className="text-xs font-medium text-slate-500">ใบแจ้งซ่อมทั้งหมด</div>
-              <div className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums">
-                {filteredJobReports.length}
+              <div className="text-xs font-medium text-slate-500">เคสแจ้งซ่อมจริง</div>
+              <div className="mt-2 flex items-baseline justify-between gap-2">
+                <span className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums">
+                  {jobStats.primaryCaseCount}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  {jobStats.followUpCount > 0
+                    ? `+ติดตามผล ${jobStats.followUpCount} (รวม ${filteredJobReports.length} ใบ)`
+                    : `รวม ${filteredJobReports.length} ใบงาน`}
+                </span>
               </div>
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
@@ -1783,7 +1817,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {jobStats.emergencyCount}
                 </span>
                 <span className="text-xs text-slate-500 tabular-nums">
-                  งานปกติ {filteredJobReports.length - jobStats.emergencyCount}
+                  งานปกติ {jobStats.primaryCaseCount - jobStats.emergencyCount}
                 </span>
               </div>
             </div>
@@ -1808,7 +1842,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   สรุปลูกค้าและเครื่องจักรที่แจ้งซ่อมบ่อย (โอกาสเสนอ Overhaul / Contract)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  เรียงตามจำนวนครั้งที่ออกบริการ Job Report เพื่อดูเครื่องที่เสียซ้ำหรืองานนอกสัญญา
+                  แยกนับเฉพาะเคสแจ้งซ่อมใหม่ ไม่นับซ้ำใบอัปเดต/ติดตามผลจากเคสเดิม
                 </p>
               </div>
               <button
@@ -1818,6 +1852,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     `job-reports-${getTodayISO()}.csv`,
                     [
                       'เลขที่ใบงาน',
+                      'สถานะเอกสาร',
                       'ประเภท',
                       'สัญญา',
                       'วันที่รับแจ้ง',
@@ -1832,22 +1867,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       'การแก้ไข',
                       'ช่าง',
                     ],
-                    filteredJobReports.map((r) => [
-                      r.ReportID,
-                      r.ReportType === 'EMERGENCY' ? 'EMERGENCY JOB REPORT' : 'JOB REPORT',
-                      r.ContractStatus === 'IN_CONTRACT' ? 'ใน CONTRACT' : 'นอก CONTRACT',
-                      r.NotifyDate,
-                      r.ReceiverName,
-                      r.CustomerName,
-                      [r.Brand, r.Model].filter(Boolean).join(' '),
-                      r.SerialNo,
-                      r.TotalHrs,
-                      r.LoadHrs,
-                      r.ReportedProblem,
-                      r.RootCause,
-                      r.ActionTaken,
-                      r.Technician,
-                    ])
+                    filteredJobReports.map((r) => {
+                      const parentId = getParentCaseReportId(r);
+                      return [
+                        r.ReportID,
+                        parentId ? `ติดตามผลจาก ${parentId}` : 'เคสแจ้งซ่อมหลัก',
+                        r.ReportType === 'EMERGENCY' ? 'EMERGENCY JOB REPORT' : 'JOB REPORT',
+                        r.ContractStatus === 'IN_CONTRACT' ? 'ใน CONTRACT' : 'นอก CONTRACT',
+                        r.NotifyDate,
+                        r.ReceiverName,
+                        r.CustomerName,
+                        [r.Brand, r.Model].filter(Boolean).join(' '),
+                        r.SerialNo,
+                        r.TotalHrs,
+                        r.LoadHrs,
+                        r.ReportedProblem,
+                        r.RootCause,
+                        r.ActionTaken,
+                        r.Technician,
+                      ];
+                    })
                   );
                 }}
                 className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5"
@@ -1868,7 +1907,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <tr>
                       <th className="py-2.5 px-4 font-semibold">ลูกค้า</th>
                       <th className="py-2.5 px-3 font-semibold">เครื่องจักร / รุ่น / S/N</th>
-                      <th className="py-2.5 px-3 text-right font-semibold">แจ้งซ่อมรวม</th>
+                      <th className="py-2.5 px-3 text-right font-semibold">เคสแจ้งซ่อม</th>
+                      <th className="py-2.5 px-3 text-right font-semibold">ติดตาม/อัปเดต</th>
                       <th className="py-2.5 px-3 text-right font-semibold">ฉุกเฉิน</th>
                       <th className="py-2.5 px-3 text-right font-semibold">นอกสัญญา</th>
                       <th className="py-2.5 px-4 font-semibold">อาการล่าสุด</th>
@@ -1882,7 +1922,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         </td>
                         <td className="py-2.5 px-3 text-slate-700">{site.machineLabel}</td>
                         <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
-                          {site.totalJobs}
+                          {site.totalCases}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-500 tabular-nums">
+                          {site.followUpVisits > 0 ? `+${site.followUpVisits}` : '—'}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-semibold text-red-700 tabular-nums">
                           {site.emergencyJobs}
@@ -1903,50 +1946,59 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
           {filteredJobReports.length > 0 && (
             <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-200">
+              <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-900">
-                  รายการใบงาน Job Report ({filteredJobReports.length} ใบ)
+                  รายการใบงาน Job Report ({jobStats.primaryCaseCount} เคส
+                  {jobStats.followUpCount > 0 ? ` · รวมติดตามผล ${filteredJobReports.length} ใบ` : ''})
                 </h3>
               </div>
               <div className="divide-y divide-slate-200">
-                {filteredJobReports.map((r) => (
-                  <button
-                    key={r.ReportID + r.rowNumber}
-                    type="button"
-                    onClick={() => onViewJobReport(r)}
-                    className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-mono font-semibold text-slate-900">{r.ReportID}</span>
-                        <span
-                          className={`font-semibold ${
-                            r.ReportType === 'EMERGENCY' ? 'text-red-700' : 'text-blue-700'
-                          }`}
-                        >
-                          {r.ReportType === 'EMERGENCY' ? 'EMERGENCY' : 'JOB REPORT'}
-                        </span>
-                        <span className="text-slate-400">·</span>
-                        <span className="text-slate-500 tabular-nums">
-                          {formatThaiDate(r.NotifyDate)}
-                        </span>
-                        <span className="text-slate-400">·</span>
-                        <span className="text-slate-600">
-                          {r.ContractStatus === 'IN_CONTRACT' ? 'ในสัญญา' : 'นอกสัญญา'}
-                        </span>
+                {filteredJobReports.map((r) => {
+                  const parentId = getParentCaseReportId(r);
+                  return (
+                    <button
+                      key={r.ReportID + r.rowNumber}
+                      type="button"
+                      onClick={() => onViewJobReport(r)}
+                      className="w-full text-left p-4 sm:px-5 hover:bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-mono font-semibold text-slate-900">{r.ReportID}</span>
+                          <span
+                            className={`font-semibold ${
+                              r.ReportType === 'EMERGENCY' ? 'text-red-700' : 'text-blue-700'
+                            }`}
+                          >
+                            {r.ReportType === 'EMERGENCY' ? 'EMERGENCY' : 'JOB REPORT'}
+                          </span>
+                          {parentId && (
+                            <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                              ติดตามผลจาก {parentId}
+                            </span>
+                          )}
+                          <span className="text-slate-400">·</span>
+                          <span className="text-slate-500 tabular-nums">
+                            {formatThaiDate(r.NotifyDate)}
+                          </span>
+                          <span className="text-slate-400">·</span>
+                          <span className="text-slate-600">
+                            {r.ContractStatus === 'IN_CONTRACT' ? 'ในสัญญา' : 'นอกสัญญา'}
+                          </span>
+                        </div>
+                        <div className="text-sm font-medium text-slate-900 truncate">
+                          {r.CustomerName} — {[r.Brand, r.Model].filter(Boolean).join(' ')}
+                        </div>
+                        <div className="text-xs text-slate-500 truncate">
+                          ปัญหา: {r.ReportedProblem || '—'} · ช่าง: {r.Technician || '—'}
+                        </div>
                       </div>
-                      <div className="text-sm font-medium text-slate-900 truncate">
-                        {r.CustomerName} — {[r.Brand, r.Model].filter(Boolean).join(' ')}
-                      </div>
-                      <div className="text-xs text-slate-500 truncate">
-                        ปัญหา: {r.ReportedProblem || '—'} · ช่าง: {r.Technician || '—'}
-                      </div>
-                    </div>
-                    <span className="text-xs font-semibold text-blue-700 shrink-0 whitespace-nowrap">
-                      เปิดดู / พิมพ์ →
-                    </span>
-                  </button>
-                ))}
+                      <span className="text-xs font-semibold text-blue-700 shrink-0 whitespace-nowrap">
+                        เปิดดู / พิมพ์ →
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           )}

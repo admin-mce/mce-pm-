@@ -29,6 +29,7 @@ import {
   buildMonthlyPMStats,
   buildTeamPerformanceStats,
   computeMonthlyPlanProgress,
+  isFollowUpJobReport,
 } from '../utils/reportAnalytics';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
 
@@ -43,6 +44,7 @@ interface DashboardViewProps {
   onStartPMForMachine: (machineId: string) => void;
   onViewLog: (log: PMLog) => void;
   onViewJobReport: (report: JobReport) => void;
+  onOpenJobReportHistory?: (monthOnly?: boolean) => void;
   onNavigateTab: (
     tab: 'dashboard' | 'reports' | 'pm-form' | 'job-report' | 'machines' | 'customers'
   ) => void;
@@ -62,6 +64,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onStartPMForMachine,
   onViewLog,
   onViewJobReport,
+  onOpenJobReportHistory,
   onNavigateTab,
 }) => {
   const [adminTechFilter, setAdminTechFilter] = useState<string>('');
@@ -114,16 +117,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const currentMonthPrefix = getTodayISO().slice(0, 7);
   const logsThisMonth = visibleLogs.filter((l) => l.PMDate.startsWith(currentMonthPrefix));
+  const totalPrimaryJobReports = visibleJobReports.filter(
+    (r) => !isFollowUpJobReport(r)
+  ).length;
   const jobReportsThisMonth = visibleJobReports.filter((r) =>
     (r.ServiceDate || r.NotifyDate).startsWith(currentMonthPrefix)
   );
-  const emergencyThisMonth = jobReportsThisMonth.filter(
+  const primaryJobReportsThisMonth = jobReportsThisMonth.filter((r) => !isFollowUpJobReport(r));
+  const followUpJobReportsThisMonth =
+    jobReportsThisMonth.length - primaryJobReportsThisMonth.length;
+  const emergencyThisMonth = primaryJobReportsThisMonth.filter(
     (r) => r.ReportType === 'EMERGENCY'
   ).length;
-  const inContractThisMonth = jobReportsThisMonth.filter(
+  const inContractThisMonth = primaryJobReportsThisMonth.filter(
     (r) => r.ContractStatus === 'IN_CONTRACT'
   ).length;
-  const outContractThisMonth = jobReportsThisMonth.length - inContractThisMonth;
+  const outContractThisMonth = primaryJobReportsThisMonth.length - inContractThisMonth;
   const passLogsCount = visibleLogs.filter((l) => l.OverallResult === 'PASS').length;
   const passRate =
     visibleLogs.length > 0 ? Math.round((passLogsCount / visibleLogs.length) * 100) : 100;
@@ -505,7 +514,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <button
             type="button"
-            onClick={() => onNavigateTab('job-report')}
+            onClick={() =>
+              onOpenJobReportHistory
+                ? onOpenJobReportHistory(jobReportsThisMonth.length > 0)
+                : onNavigateTab('job-report')
+            }
             className="lg:col-span-3 text-left rounded-xl border border-slate-200 bg-white hover:border-slate-300 p-4 sm:p-5 flex items-center justify-between gap-3 transition-colors"
           >
             <div className="min-w-0">
@@ -516,18 +529,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     emergencyThisMonth > 0 ? 'text-red-700' : 'text-slate-900'
                   }`}
                 >
-                  {jobReportsThisMonth.length}
+                  {primaryJobReportsThisMonth.length}
                 </span>
                 <span className="text-xs text-slate-500 tabular-nums">
                   ฉุกเฉิน {emergencyThisMonth}
+                  {followUpJobReportsThisMonth > 0
+                    ? ` · ติดตาม ${followUpJobReportsThisMonth}`
+                    : ''}
                 </span>
               </div>
               <div className="text-[11px] text-slate-500 mt-1 tabular-nums truncate">
-                ในสัญญา {inContractThisMonth} · นอกสัญญา {outContractThisMonth}
+                {jobReportsThisMonth.length === 0 && totalPrimaryJobReports > 0
+                  ? `เดือนอื่นในระบบ ${totalPrimaryJobReports} เคส`
+                  : `ในสัญญา ${inContractThisMonth} · นอกสัญญา ${outContractThisMonth}`}
               </div>
             </div>
-            <div className="w-9 h-9 rounded-lg bg-red-50 text-red-700 flex items-center justify-center shrink-0">
-              <FileWarning className="w-4 h-4" />
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-red-50 text-red-700 flex items-center justify-center">
+                <FileWarning className="w-4 h-4" />
+              </div>
+              <span className="text-[11px] font-medium text-blue-700 whitespace-nowrap">
+                ดูรายการ
+              </span>
             </div>
           </button>
         </section>

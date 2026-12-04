@@ -6,6 +6,45 @@ export function getTodayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function normalizeSheetDateToISO(raw: string | undefined | null): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+
+  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (ymdMatch) {
+    let y = Number.parseInt(ymdMatch[1], 10);
+    const m = Number.parseInt(ymdMatch[2], 10);
+    const d = Number.parseInt(ymdMatch[3], 10);
+    if (y >= 2400) y -= 543;
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  const dmyMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:\s.*)?$/);
+  if (dmyMatch) {
+    const first = Number.parseInt(dmyMatch[1], 10);
+    const second = Number.parseInt(dmyMatch[2], 10);
+    let y = Number.parseInt(dmyMatch[3], 10);
+    if (y < 100) {
+      y = y >= 60 ? 2500 + y - 543 : 2000 + y;
+    } else if (y >= 2400) {
+      y -= 543;
+    }
+    let day = first;
+    let month = second;
+    if (second > 12 && first <= 12) {
+      month = first;
+      day = second;
+    }
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${String(y).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  return trimmed;
+}
+
 export function addDaysISO(baseDateISO: string, days: number): string {
   const parsed = new Date(`${baseDateISO}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) {

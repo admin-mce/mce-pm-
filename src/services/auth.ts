@@ -30,22 +30,36 @@ export interface SheetsBackendStatus {
 
 let cachedBackendStatus: SheetsBackendStatus | null = null;
 let pendingBackendStatusPromise: Promise<SheetsBackendStatus> | null = null;
+let pendingStatusHadUser = false;
 
 export async function getSheetsBackendStatus(
   forceRefresh = false,
   userForToken?: User | null
 ): Promise<SheetsBackendStatus> {
-  if (cachedBackendStatus && !forceRefresh && !(userForToken && cachedBackendStatus.configured && !cachedBackendStatus.serviceAccountEmail)) {
+  const effectiveUser = userForToken ?? auth.currentUser;
+  const needsAuthedRefresh = Boolean(
+    effectiveUser &&
+      cachedBackendStatus?.mode === 'service_account' &&
+      !cachedBackendStatus.serviceAccountEmail
+  );
+
+  if (cachedBackendStatus && !forceRefresh && !needsAuthedRefresh) {
     return cachedBackendStatus;
   }
 
-  if (pendingBackendStatusPromise && !forceRefresh) {
+  if (
+    pendingBackendStatusPromise &&
+    !forceRefresh &&
+    (!effectiveUser || pendingStatusHadUser)
+  ) {
     return pendingBackendStatusPromise;
   }
 
+  pendingStatusHadUser = Boolean(effectiveUser);
+
   const runFetch = async (): Promise<SheetsBackendStatus> => {
     try {
-      const targetUser = userForToken ?? auth.currentUser;
+      const targetUser = effectiveUser ?? auth.currentUser;
       const headers: Record<string, string> = {};
       if (targetUser) {
         try {
@@ -90,6 +104,7 @@ export async function getSheetsBackendStatus(
 
   pendingBackendStatusPromise = runFetch().finally(() => {
     pendingBackendStatusPromise = null;
+    pendingStatusHadUser = false;
   });
 
   return pendingBackendStatusPromise;
