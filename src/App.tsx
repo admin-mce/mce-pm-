@@ -22,7 +22,9 @@ import {
   SheetsBackendStatus,
 } from './services/auth';
 import {
+  deleteLegacyLogItemsTabs,
   fetchSpreadsheetMeta,
+  findLegacyLogItemsSheets,
   loadAllPMData,
   SheetsAuthError,
   upgradePMLogsToDualFormat,
@@ -113,7 +115,6 @@ export default function App() {
 
   const [dualStorageStatus, setDualStorageStatus] = useState<{
     hasWideLogColumns: boolean;
-    hasLogItemsTab: boolean;
     logsNeedingMigrationCount: number;
   } | null>(null);
 
@@ -144,8 +145,12 @@ export default function App() {
   const needsDualUpgrade = Boolean(
     dualStorageStatus &&
       (!dualStorageStatus.hasWideLogColumns ||
-        !dualStorageStatus.hasLogItemsTab ||
         dualStorageStatus.logsNeedingMigrationCount > 0)
+  );
+
+  const legacyLogItemsSheets = useMemo(
+    () => (spreadsheetMeta ? findLegacyLogItemsSheets(spreadsheetMeta) : []),
+    [spreadsheetMeta]
   );
 
   const getPreferredSpreadsheetId = useCallback((): string => {
@@ -361,25 +366,21 @@ export default function App() {
     if (!spreadsheetMeta) return;
     const pendingCount = dualStorageStatus?.logsNeedingMigrationCount ?? logs.length;
     setConfirmationRequest({
-      title: 'แยกข้อมูล 32 ข้อลงคอลัมน์และสร้างแท็บ PM_Log_Items',
+      title: 'อัปเกรดคอลัมน์ 32 ข้อในแท็บ PM_Logs',
       description:
-        'ระบบจะอัปเกรด Google Sheet ให้เก็บทั้ง 2 รูปแบบพร้อมกัน: (1) เพิ่มคอลัมน์ข้อ 1–32 แยกเป็น 32 คอลัมน์ต่อท้ายในแท็บ PM_Logs และ (2) สร้างแท็บ PM_Log_Items แยก 1 ข้อ = 1 แถว เพื่อกรองและทำ Pivot Table ได้ทันที',
-      sheetTabSummary: `แท็บ: ${spreadsheetMeta.tabs.logs} (S–AX) และ ${spreadsheetMeta.tabs.logItems}`,
+        'ระบบจะเพิ่มคอลัมน์ข้อ 1–32 แยกเป็น 32 คอลัมน์ต่อท้าย (คอลัมน์ S–AX) ในแท็บ PM_Logs เพื่อให้อ่านและกรองข้อมูลได้สะดวกในแท็บเดียว',
+      sheetTabSummary: `แท็บ: ${spreadsheetMeta.tabs.logs} (S–AX)`,
       details: [
         {
           label: 'คอลัมน์ใน PM_Logs',
           value: 'เพิ่มคอลัมน์ข้อ 1 ถึง 32 (คอลัมน์ S–AX)',
         },
         {
-          label: 'แท็บใหม่สำหรับกรองรายข้อ',
-          value: spreadsheetMeta.tabs.logItems,
-        },
-        {
-          label: 'ใบงานเดิมที่จะย้ายเข้าโครงสร้างใหม่',
+          label: 'ใบงานเดิมที่จะอัปเดตคอลัมน์',
           value: `${pendingCount} ใบงาน`,
         },
       ],
-      confirmLabel: 'อัปเกรดและแยกข้อมูลทันที',
+      confirmLabel: 'อัปเกรดคอลัมน์ทันที',
       onConfirm: async () => {
         const { updatedMeta } = await upgradePMLogsToDualFormat(
           spreadsheetMeta,
@@ -387,6 +388,28 @@ export default function App() {
           machines,
           customers
         );
+        setSpreadsheetMeta(updatedMeta);
+        await refreshAllData(updatedMeta);
+      },
+    });
+  };
+
+  const handleDeleteLegacyLogItemsTab = () => {
+    if (!spreadsheetMeta || legacyLogItemsSheets.length === 0) return;
+    const tabNames = legacyLogItemsSheets.map((s) => s.title).join(', ');
+    setConfirmationRequest({
+      title: `ลบแท็บ ${tabNames} ออกจาก Google Sheet`,
+      description:
+        'แอปได้เปลี่ยนมาเก็บและอ่านข้อมูลจากแท็บ PM_Logs เพียงแท็บเดียวแล้ว การลบแท็บนี้จะช่วยประหยัดพื้นที่ไฟล์ Google Sheet โดยไม่กระทบข้อมูลใบงาน PM ที่มีอยู่',
+      sheetTabSummary: `ไฟล์: ${spreadsheetMeta.title}`,
+      details: [
+        { label: 'แท็บที่จะลบถาวร', value: tabNames },
+        { label: 'แท็บหลักที่ยังอยู่ครบ', value: `${spreadsheetMeta.tabs.logs}, ${spreadsheetMeta.tabs.machines}, ${spreadsheetMeta.tabs.customers}` },
+      ],
+      confirmLabel: 'ลบแท็บ PM_Log_Items ทันที',
+      variant: 'danger',
+      onConfirm: async () => {
+        const { updatedMeta } = await deleteLegacyLogItemsTabs(spreadsheetMeta);
         setSpreadsheetMeta(updatedMeta);
         await refreshAllData(updatedMeta);
       },
@@ -756,12 +779,31 @@ export default function App() {
             </div>
           )}
 
+          {userAccess.isAdmin && legacyLogItemsSheets.length > 0 && (
+            <div className="mb-5 p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span>
+                พบแท็บเก่า{' '}
+                <strong className="font-mono">
+                  {legacyLogItemsSheets.map((s) => s.title).join(', ')}
+                </strong>{' '}
+                ค้างอยู่ในไฟล์ Google Sheet — ระบบเลิกใช้งานแท็บนี้แล้ว (ข้อมูลครบใน{' '}
+                <strong className="font-mono">{spreadsheetMeta.tabs.logs}</strong>) สามารถลบเพื่อลดขนาดไฟล์ได้ทันที
+              </span>
+              <button
+                type="button"
+                onClick={handleDeleteLegacyLogItemsTab}
+                className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shrink-0 self-start sm:self-center"
+              >
+                ลบแท็บ {legacyLogItemsSheets[0].title}
+              </button>
+            </div>
+          )}
+
           {userAccess.isAdmin && needsDualUpgrade && (
             <div className="mb-5 p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span>
-                อัปเกรด Google Sheet เป็นแบบ <strong>แยก 32 คอลัมน์</strong> ใน{' '}
-                <strong className="font-mono">{spreadsheetMeta.tabs.logs}</strong> +{' '}
-                <strong>แท็บ {spreadsheetMeta.tabs.logItems} (แยกแถวรายข้อ)</strong>
+                อัปเกรด Google Sheet ให้มีคอลัมน์ <strong>แยก 32 ข้อ (S–AX)</strong> ในแท็บ{' '}
+                <strong className="font-mono">{spreadsheetMeta.tabs.logs}</strong>
                 {(dualStorageStatus?.logsNeedingMigrationCount ?? 0) > 0
                   ? ` — พบ ${dualStorageStatus?.logsNeedingMigrationCount} ใบงานเดิมที่รอแยกข้อมูล`
                   : ''}
@@ -771,7 +813,7 @@ export default function App() {
                 onClick={handleUpgradeDualStorage}
                 className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg shrink-0 self-start sm:self-center"
               >
-                แยก 32 คอลัมน์ & สร้างแท็บ PM_Log_Items
+                แยก 32 คอลัมน์ใน PM_Logs
               </button>
             </div>
           )}

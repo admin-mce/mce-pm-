@@ -104,9 +104,6 @@ export const ALERT_SEVERITY_PRIORITY: Record<AlertSeverity, number> = {
 export const WARNING_REMAINING_HOURS_THRESHOLD = 250;
 export const WARNING_NEXT_PM_DAYS_THRESHOLD = 14;
 
-const ENV_KEYWORD_REGEX =
-  /(ฝุ่น|dust|สกปรก|อุดตัน|ตัน|ความร้อน|ร้อน|high\s*temp|อุณหภูมิ|เป่า|เป๋า|cooler|คูลเลอร์|สภาพแวดล้อม|environment|ลูกค้าจะ|ระบายอากาศ|ระบายความร้อน|รั่ว|ซึม|leak|แตกลาย|เสื่อม|ดังผิดปกติ|ผิดปกติ|abnormal|fault|error|แนะนำ|ติดตาม|เตรียมเปลี่ยน|เสนอเปลี่ยน|รอบหน้า|ต้องแก้ไข|หยุดเครื่อง)/i;
-
 const SKIP_ALL_NUMERIC_STATUS_REGEX = /^(n\/a|na)$/i;
 const SKIP_EMPTY_OR_ZERO_STATUS_REGEX = /^(ยังไม่ถึงรอบ|clean)$/i;
 const CHANGED_STATUS_REGEX = /^(changed|เปลี่ยนแล้ว|เปลี่ยนใหม่)$/i;
@@ -371,12 +368,6 @@ function resolveItemStatusLabel(
   return '';
 }
 
-function hasEnvironmentTrigger(text: string): boolean {
-  const clean = text.trim();
-  if (!clean) return false;
-  return ENV_KEYWORD_REGEX.test(clean);
-}
-
 export function evaluateSingleMachineAlert(
   machine: Machine | null,
   latestLog: PMLog | null,
@@ -471,16 +462,12 @@ export function evaluateSingleMachineAlert(
         alertReason = 'ยังไม่ได้ระบุชั่วโมงคงเหลือ';
       }
 
-      // Check environmental / abnormal condition if not already OVERDUE or WARNING
-      if (severity === 'NORMAL' && !isChangedReset) {
-        const hasEnvText = hasEnvironmentTrigger(combinedNote);
-        const isNonChangedFix = entry?.result === 'FIX';
-        if (hasEnvText || isNonChangedFix) {
-          severity = 'ENV_ALERT';
-          alertReason = combinedNote
-            ? `แจ้งเตือนหน้างาน/สภาพแวดล้อม: ${combinedNote}`
-            : `สถานะผิดปกติ (${status || 'ต้องแก้ไข'})`;
-        }
+      // Trigger ENV_ALERT strictly when technician explicitly selects an abnormal/fix status (non-Changed FIX)
+      if (severity === 'NORMAL' && !isChangedReset && entry?.result === 'FIX') {
+        severity = 'ENV_ALERT';
+        alertReason = combinedNote
+          ? `สถานะผิดปกติ (${status || 'ต้องแก้ไข'}): ${combinedNote}`
+          : `สถานะผิดปกติ (${status || 'ต้องแก้ไข'})`;
       }
 
       items.push({
@@ -513,54 +500,52 @@ export function evaluateSingleMachineAlert(
       });
     });
 
-    // Check environmental alerts in Airend Temp (1), Cooler (2), and Controller Message (32)
+    // Check explicit abnormal status selections in Airend Temp (1), Cooler (2), Controller Message (32), or OverallResult
     const tempEntry = byOrder.get(1);
     const coolerEntry = byOrder.get(2);
     const msgEntry = byOrder.get(32);
     const envNotes: string[] = [];
-    if (tempEntry?.result === 'FIX' || hasEnvironmentTrigger(tempEntry?.note ?? '')) {
+    if (tempEntry?.result === 'FIX') {
       envNotes.push(
-        `อุณหภูมิหัวอัด (ข้อ 1): ${tempEntry?.note?.trim() || tempEntry?.selectedChoice || 'High Temp'}`
+        `อุณหภูมิหัวอัด (ข้อ 1): ${tempEntry.note?.trim() || tempEntry.selectedChoice || 'High Temp'}`
       );
     }
-    if (
-      coolerEntry?.result === 'FIX' ||
-      hasEnvironmentTrigger(coolerEntry?.note ?? '') ||
-      hasEnvironmentTrigger(coolerEntry?.measurements?.cleanDetail ?? '')
-    ) {
+    if (coolerEntry?.result === 'FIX') {
       envNotes.push(
         `Air/Oil Cooler (ข้อ 2): ${
-          coolerEntry?.note?.trim() ||
-          coolerEntry?.measurements?.cleanDetail?.trim() ||
-          coolerEntry?.selectedChoice ||
-          'ผิดปกติ'
+          coolerEntry.note?.trim() || coolerEntry.selectedChoice || 'Leak'
         }`
       );
     }
-    if (msgEntry?.result === 'FIX' || msgEntry?.measurements?.messageText?.trim()) {
-      const msgVal = msgEntry?.measurements?.messageText?.trim();
-      if (msgVal && !/no\s*error|ปกติ|ไม่มี/i.test(msgVal)) {
-        envNotes.push(`ข้อความหน้าจอ (ข้อ 32): ${msgVal}`);
-      } else if (msgEntry?.result === 'FIX') {
-        envNotes.push(`ข้อความหน้าจอ (ข้อ 32): ${msgEntry?.note?.trim() || 'Has Message'}`);
-      }
+    if (msgEntry?.result === 'FIX') {
+      const msgVal = msgEntry.measurements?.messageText?.trim();
+      envNotes.push(
+        `ข้อความหน้าจอ (ข้อ 32): ${
+          msgVal || msgEntry.note?.trim() || msgEntry.selectedChoice || 'Has Message'
+        }`
+      );
     }
 
-    const hasFindingsAlert =
-      hasEnvironmentTrigger(findings) ||
-      (latestLog.OverallResult !== 'PASS' && Boolean(findings || latestLog.ActionTaken)) ||
-      envNotes.length > 0;
+    const hasExplicitAbnormalStatus =
+      latestLog.OverallResult !== 'PASS' || envNotes.length > 0;
 
-    if (hasFindingsAlert) {
+    if (hasExplicitAbnormalStatus) {
       const combinedEnvNote = [
         ...envNotes,
-        findings ? `Recommend: ${findings}` : '',
-        !findings && latestLog.OverallResult !== 'PASS' && latestLog.ActionTaken
+        latestLog.OverallResult !== 'PASS' && findings ? `Recommend: ${findings}` : '',
+        latestLog.OverallResult !== 'PASS' && !findings && latestLog.ActionTaken
           ? `แก้ไขเพิ่มเติม: ${latestLog.ActionTaken}`
           : '',
       ]
         .filter(Boolean)
         .join(' · ');
+
+      const defaultStatusReason =
+        latestLog.OverallResult === 'STOP_USE'
+          ? 'สรุปผลตรวจ: ไม่ผ่าน — ระงับการใช้งาน'
+          : latestLog.OverallResult === 'FIX_REQUIRED'
+          ? 'สรุปผลตรวจ: ต้องติดตาม / แนะนำแก้ไขเพิ่มเติม'
+          : 'พบหัวข้อตรวจเช็กที่ระบุสถานะผิดปกติ';
 
       items.push({
         id: `${machineKey}-env_recommend`,
@@ -578,19 +563,19 @@ export function evaluateSingleMachineAlert(
         daysUntilNextPm,
         partKey: 'env_recommend',
         itemOrder: null,
-        partName: 'สภาพแวดล้อม / ข้อเสนอแนะหน้างาน',
-        standardInterval: 'ติดตามหน้างาน / ทำความสะอาดตามสภาพแวดล้อม',
+        partName: 'สถานะผิดปกติ / สภาพหน้างาน',
+        standardInterval: 'ประเมินตามสถานะที่ช่างเลือกในใบงาน PM',
         oilType: '',
         status:
           latestLog.OverallResult === 'STOP_USE'
             ? 'ระงับใช้งาน'
             : latestLog.OverallResult === 'FIX_REQUIRED'
             ? 'ต้องแก้ไข'
-            : 'ติดตามสภาพแวดล้อม',
+            : 'ผิดปกติเฉพาะข้อ',
         parsedHours: { numericHours: null, isValidNumber: false, rawText: '' },
         note: combinedEnvNote,
         severity: 'ENV_ALERT',
-        alertReason: combinedEnvNote || 'มีข้อเสนอแนะให้ติดตามสภาพแวดล้อมหน้างาน',
+        alertReason: combinedEnvNote || defaultStatusReason,
         isChangedReset: false,
         latestLog,
         machine,

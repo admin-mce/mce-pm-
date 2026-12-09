@@ -136,7 +136,6 @@ export interface SheetTabNames {
   customers: string;
   machines: string;
   logs: string;
-  logItems: string;
   checklists: string;
   users: string;
   jobReports: string;

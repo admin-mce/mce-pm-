@@ -119,7 +119,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'Tension',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrsRemaining', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
+    fields: [{ key: 'hrsRemaining', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.', type: 'number' }],
   },
   {
     order: 9,
@@ -129,7 +129,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'torque', label: 'Torque', unit: 'n/m' }],
+    fields: [{ key: 'torque', label: 'Torque', unit: 'n/m', type: 'number' }],
   },
   {
     order: 10,
@@ -149,7 +149,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Abnormal',
     hasChoiceButtons: true,
-    fields: [{ key: 'openingPressure', label: 'Opening pressure', unit: 'bar./psi' }],
+    fields: [{ key: 'openingPressure', label: 'Opening pressure', unit: 'bar./psi', type: 'number' }],
   },
   {
     order: 12,
@@ -159,7 +159,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'Clean',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.', type: 'number' }],
   },
   {
     order: 13,
@@ -169,7 +169,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.', type: 'number' }],
   },
   {
     order: 14,
@@ -179,7 +179,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.', type: 'number' }],
   },
   {
     order: 15,
@@ -189,7 +189,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
+    fields: [{ key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.', type: 'number' }],
   },
   {
     order: 16,
@@ -199,7 +199,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Refilled',
     hasChoiceButtons: true,
-    fields: [{ key: 'refilledLitres', label: 'Refilled', unit: 'litres' }],
+    fields: [{ key: 'refilledLitres', label: 'Refilled', unit: 'litres', type: 'number' }],
   },
   {
     order: 17,
@@ -210,7 +210,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     altLabel: 'Changed',
     hasChoiceButtons: true,
     fields: [
-      { key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' },
+      { key: 'hrs', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.', type: 'number' },
       {
         key: 'oilType',
         label: 'Type',
@@ -220,6 +220,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
       {
         key: 'oilTypeOther',
         label: 'ระบุ Type อื่นๆ',
+        type: 'text',
         showWhen: { key: 'oilType', equals: 'อื่นๆ' },
       },
     ],
@@ -232,7 +233,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'O.K.',
     altLabel: 'Abnormal',
     hasChoiceButtons: true,
-    fields: [{ key: 'greaseG', label: 'Grease drive motor', unit: 'g.', placeholder: '' }],
+    fields: [{ key: 'greaseG', label: 'Grease drive motor', unit: 'g.', type: 'number', placeholder: '' }],
   },
   {
     order: 19,

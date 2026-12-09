@@ -20,7 +20,6 @@ import {
 import { addDaysISO, getTodayISO, normalizeSheetDateToISO } from '../utils/date';
 import { normalizeTeamCode } from '../utils/access';
 import {
-  buildLogItemRows,
   buildWideItemCells,
   formatCheckItemsForSheet,
   parseCheckItemsField,
@@ -33,11 +32,17 @@ export const DEFAULT_TAB_NAMES: SheetTabNames = {
   customers: 'Customers',
   machines: 'Machines',
   logs: 'PM_Logs',
-  logItems: 'PM_Log_Items',
   checklists: 'Checklist_Templates',
   users: 'Users',
   jobReports: 'Job_Reports',
 };
+
+export const LEGACY_LOG_ITEMS_TAB_ALIASES = [
+  'PM_Log_Items',
+  'PM Log Items',
+  'Log_Items',
+  'รายละเอียดตรวจPM',
+];
 
 export const CUSTOMER_HEADERS = ['CusID', 'CusName', 'Address', 'Tel', 'Tel2', 'FAX'];
 export const MACHINE_HEADERS = [
@@ -87,23 +92,6 @@ export const PM_LOG_HEADERS = [
   ...PM_LOG_BASE_HEADERS,
   ...PM_LOG_WIDE_ITEM_HEADERS,
   'TechnicianSignature',
-];
-
-export const PM_LOG_ITEM_HEADERS = [
-  'LogID',
-  'PMDate',
-  'CusID',
-  'CusName',
-  'MachineID',
-  'Model',
-  'Technician',
-  'ItemOrder',
-  'Category',
-  'ItemName',
-  'Result',
-  'StatusGroup',
-  'Measurements',
-  'Note',
 ];
 
 export const CHECKLIST_HEADERS = [
@@ -435,10 +423,6 @@ function detectTabsFromTitles(sheetTitles: string[]): SheetTabNames {
     customers: findMatch(['Customers', 'Customer', 'ลูกค้า'], DEFAULT_TAB_NAMES.customers),
     machines: findMatch(['Machines', 'Machine', 'เครื่องจักร'], DEFAULT_TAB_NAMES.machines),
     logs: findMatch(['PM_Logs', 'PM Logs', 'Logs', 'ประวัติPM'], DEFAULT_TAB_NAMES.logs),
-    logItems: findMatch(
-      ['PM_Log_Items', 'PM Log Items', 'Log_Items', 'รายละเอียดตรวจPM'],
-      DEFAULT_TAB_NAMES.logItems
-    ),
     checklists: findMatch(
       ['Checklist_Templates', 'Checklist', 'Checklists', 'หัวข้อตรวจเช็ก'],
       DEFAULT_TAB_NAMES.checklists
@@ -503,12 +487,6 @@ export async function createPMDatabaseSpreadsheet(
           gridProperties: { frozenRowCount: 1, columnCount: 55 },
         },
       },
-      {
-        properties: {
-          title: DEFAULT_TAB_NAMES.logItems,
-          gridProperties: { frozenRowCount: 1, columnCount: 16 },
-        },
-      },
       { properties: { title: DEFAULT_TAB_NAMES.checklists, gridProperties: { frozenRowCount: 1 } } },
       { properties: { title: DEFAULT_TAB_NAMES.users, gridProperties: { frozenRowCount: 1 } } },
       {
@@ -558,10 +536,6 @@ export async function createPMDatabaseSpreadsheet(
         {
           range: `${escapeSheetName(DEFAULT_TAB_NAMES.logs)}!A1`,
           values: [PM_LOG_HEADERS],
-        },
-        {
-          range: `${escapeSheetName(DEFAULT_TAB_NAMES.logItems)}!A1`,
-          values: [PM_LOG_ITEM_HEADERS],
         },
         {
           range: `${escapeSheetName(DEFAULT_TAB_NAMES.checklists)}!A1`,
@@ -635,13 +609,6 @@ export async function initializeMissingPMTabs(meta: SpreadsheetMeta): Promise<Sp
       title: meta.tabs.logs,
       rows: [PM_LOG_HEADERS],
       columnCount: 55,
-    });
-  }
-  if (!existingTitles.has(meta.tabs.logItems)) {
-    missingTabs.push({
-      title: meta.tabs.logItems,
-      rows: [PM_LOG_ITEM_HEADERS],
-      columnCount: 16,
     });
   }
   if (!existingTitles.has(meta.tabs.checklists)) {
@@ -767,7 +734,6 @@ export interface LoadedPMDatabase {
   users: TechUser[];
   dualStorageStatus: {
     hasWideLogColumns: boolean;
-    hasLogItemsTab: boolean;
     logsNeedingMigrationCount: number;
   };
 }
@@ -829,7 +795,6 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
       users: [],
       dualStorageStatus: {
         hasWideLogColumns: false,
-        hasLogItemsTab: false,
         logsNeedingMigrationCount: 0,
       },
     };
@@ -1027,10 +992,6 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
 
   const logHeaderRow = (resultByKey.logs ?? [])[0] ?? [];
   const hasWideLogColumns = logHeaderRow.length >= PM_LOG_WIDE_COL_COUNT;
-  const hasLogItemsTab = existingSet.has(meta.tabs.logItems);
-  const existingItemLogIds = new Set(
-    (resultByKey.logItems ?? []).slice(1).map((r) => (r[0] ?? '').trim()).filter(Boolean)
-  );
 
   const logRawRows = (resultByKey.logs ?? []).slice(1);
   let logsNeedingMigrationCount = 0;
@@ -1040,8 +1001,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
     if (!logId && !machineId) return;
     const isJsonCell = (row[8] ?? '').trim().startsWith('[');
     const missingWide = row.length < PM_LOG_WIDE_COL_COUNT;
-    const missingInItemsTab = Boolean(logId) && !existingItemLogIds.has(logId);
-    if (isJsonCell || missingWide || missingInItemsTab) {
+    if (isJsonCell || missingWide) {
       logsNeedingMigrationCount += 1;
     }
   });
@@ -1055,7 +1015,6 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
     users,
     dualStorageStatus: {
       hasWideLogColumns,
-      hasLogItemsTab,
       logsNeedingMigrationCount,
     },
   };
@@ -1282,11 +1241,52 @@ export async function saveMachine(
   }
 }
 
+export function findLegacyLogItemsSheets(
+  meta: SpreadsheetMeta
+): Array<{ sheetId: number; title: string; columnCount?: number }> {
+  const activeTitles = new Set(
+    Object.values(meta.tabs).map((t) => t.trim().toLowerCase())
+  );
+  const aliasSet = new Set(
+    LEGACY_LOG_ITEMS_TAB_ALIASES.map((a) => a.trim().toLowerCase())
+  );
+  return meta.sheets.filter((s) => {
+    const normalized = s.title.trim().toLowerCase();
+    return aliasSet.has(normalized) && !activeTitles.has(normalized);
+  });
+}
+
+export async function deleteLegacyLogItemsTabs(
+  meta: SpreadsheetMeta
+): Promise<{ updatedMeta: SpreadsheetMeta; deletedTitles: string[] }> {
+  const targets = findLegacyLogItemsSheets(meta);
+  if (targets.length === 0) {
+    return { updatedMeta: meta, deletedTitles: [] };
+  }
+  if (meta.sheets.length <= targets.length) {
+    throw new Error('ไม่สามารถลบแท็บสุดท้ายของไฟล์ Google Sheet ได้');
+  }
+
+  await authorizedFetch(`${SHEETS_API_BASE}/${meta.spreadsheetId}:batchUpdate`, {
+    method: 'POST',
+    body: JSON.stringify({
+      requests: targets.map((s) => ({
+        deleteSheet: { sheetId: s.sheetId },
+      })),
+    }),
+  });
+
+  const updatedMeta = await fetchSpreadsheetMeta(meta.spreadsheetId);
+  return {
+    updatedMeta,
+    deletedTitles: targets.map((t) => t.title),
+  };
+}
+
 export async function ensureDualPMStorageStructure(
   meta: SpreadsheetMeta
 ): Promise<SpreadsheetMeta> {
   const logsSheet = meta.sheets.find((s) => s.title === meta.tabs.logs);
-  const logItemsSheet = meta.sheets.find((s) => s.title === meta.tabs.logItems);
 
   const batchRequests: Array<Record<string, unknown>> = [];
 
@@ -1300,20 +1300,6 @@ export async function ensureDualPMStorageStructure(
           },
         },
         fields: 'gridProperties.columnCount',
-      },
-    });
-  }
-
-  if (!logItemsSheet) {
-    batchRequests.push({
-      addSheet: {
-        properties: {
-          title: meta.tabs.logItems,
-          gridProperties: {
-            frozenRowCount: 1,
-            columnCount: 16,
-          },
-        },
       },
     });
   }
@@ -1340,13 +1326,6 @@ export async function ensureDualPMStorageStructure(
     },
   ];
 
-  if (!logItemsSheet) {
-    headerUpdates.push({
-      range: `${escapeSheetName(meta.tabs.logItems)}!A1:N1`,
-      values: [PM_LOG_ITEM_HEADERS],
-    });
-  }
-
   await authorizedFetch(`${SHEETS_API_BASE}/${meta.spreadsheetId}/values:batchUpdate`, {
     method: 'POST',
     body: JSON.stringify({
@@ -1365,7 +1344,7 @@ export async function submitPMLogAndSyncMachine(
   meta: SpreadsheetMeta,
   log: Omit<PMLog, 'rowNumber'>,
   machine: Machine,
-  customer?: Customer,
+  _customer?: Customer,
   entries?: PMCheckItemEntry[]
 ): Promise<SpreadsheetMeta> {
   const activeMeta = await ensureDualPMStorageStructure(meta);
@@ -1396,11 +1375,6 @@ export async function submitPMLogAndSyncMachine(
   ];
 
   await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logs, [logRow]);
-
-  const itemRows = buildLogItemRows(log, machine, customer, resolvedEntries);
-  if (itemRows.length > 0) {
-    await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logItems, itemRows);
-  }
 
   const nextStatus: MachineStatus =
     log.OverallResult === 'STOP_USE'
@@ -1440,7 +1414,7 @@ export async function updatePMLogAndSyncMachine(
   existingRowNumber: number,
   log: Omit<PMLog, 'rowNumber'>,
   machine: Machine,
-  customer?: Customer,
+  _customer?: Customer,
   entries?: PMCheckItemEntry[],
   shouldSyncMachine = true
 ): Promise<SpreadsheetMeta> {
@@ -1478,57 +1452,6 @@ export async function updatePMLogAndSyncMachine(
     'AY',
     logRow
   );
-
-  // Sync PM_Log_Items rows matching this LogID
-  const itemRows = buildLogItemRows(log, machine, customer, resolvedEntries);
-  const itemIdsRes = await authorizedFetch(
-    `${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values/${encodeURIComponent(
-      `${escapeSheetName(activeMeta.tabs.logItems)}!A1:A`
-    )}`
-  );
-  const idRows: string[][] = itemIdsRes.values ?? [];
-  const matchingRowNumbers: number[] = [];
-  idRows.forEach((r, idx) => {
-    if (idx >= 1 && (r[0] ?? '').trim() === log.LogID) {
-      matchingRowNumbers.push(idx + 1);
-    }
-  });
-
-  if (matchingRowNumbers.length > 0 && matchingRowNumbers.length === itemRows.length) {
-    await authorizedFetch(`${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values:batchUpdate`, {
-      method: 'POST',
-      body: JSON.stringify({
-        valueInputOption: 'USER_ENTERED',
-        data: matchingRowNumbers.map((rowNum, idx) => ({
-          range: `${escapeSheetName(activeMeta.tabs.logItems)}!A${rowNum}:N${rowNum}`,
-          values: [itemRows[idx]],
-        })),
-      }),
-    });
-  } else {
-    const logItemsSheetObj = activeMeta.sheets.find((s) => s.title === activeMeta.tabs.logItems);
-    if (logItemsSheetObj && matchingRowNumbers.length > 0) {
-      const descending = [...matchingRowNumbers].sort((a, b) => b - a);
-      await authorizedFetch(`${SHEETS_API_BASE}/${activeMeta.spreadsheetId}:batchUpdate`, {
-        method: 'POST',
-        body: JSON.stringify({
-          requests: descending.map((rowNum) => ({
-            deleteDimension: {
-              range: {
-                sheetId: logItemsSheetObj.sheetId,
-                dimension: 'ROWS',
-                startIndex: rowNum - 1,
-                endIndex: rowNum,
-              },
-            },
-          })),
-        }),
-      });
-    }
-    if (itemRows.length > 0) {
-      await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logItems, itemRows);
-    }
-  }
 
   if (shouldSyncMachine) {
     const nextStatus: MachineStatus =
@@ -1568,29 +1491,13 @@ export async function updatePMLogAndSyncMachine(
 export async function upgradePMLogsToDualFormat(
   meta: SpreadsheetMeta,
   logs: PMLog[],
-  machines: Machine[],
-  customers: Customer[]
+  _machines?: Machine[],
+  _customers?: Customer[]
 ): Promise<{ updatedMeta: SpreadsheetMeta; migratedCount: number }> {
   const activeMeta = await ensureDualPMStorageStructure(meta);
 
-  const itemIdsRes = await authorizedFetch(
-    `${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values/${encodeURIComponent(
-      `${escapeSheetName(activeMeta.tabs.logItems)}!A1:A`
-    )}`
-  );
-  const existingItemLogIds = new Set(
-    ((itemIdsRes.values as string[][] | undefined) ?? [])
-      .slice(1)
-      .map((r) => (r[0] ?? '').trim())
-      .filter(Boolean)
-  );
-
-  const machineMap = new Map(machines.map((m) => [m.MachineID, m]));
-  const customerMap = new Map(customers.map((c) => [c.CusID, c]));
-
   const sortedLogs = [...logs].sort((a, b) => a.rowNumber - b.rowNumber);
   const logCellUpdates: Array<{ range: string; values: string[][] }> = [];
-  const itemRowsToAppend: string[][] = [];
   let migratedCount = 0;
 
   for (const log of sortedLogs) {
@@ -1610,17 +1517,6 @@ export async function upgradePMLogsToDualFormat(
       range: `${escapeSheetName(activeMeta.tabs.logs)}!S${log.rowNumber}:AX${log.rowNumber}`,
       values: [buildWideItemCells(entries)],
     });
-
-    if (log.LogID && !existingItemLogIds.has(log.LogID)) {
-      existingItemLogIds.add(log.LogID);
-      const rows = buildLogItemRows(
-        log,
-        machineMap.get(log.MachineID),
-        customerMap.get(log.CusID),
-        entries
-      );
-      itemRowsToAppend.push(...rows);
-    }
   }
 
   if (logCellUpdates.length > 0) {
@@ -1631,10 +1527,6 @@ export async function upgradePMLogsToDualFormat(
         data: logCellUpdates,
       }),
     });
-  }
-
-  if (itemRowsToAppend.length > 0) {
-    await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logItems, itemRowsToAppend);
   }
 
   return { updatedMeta: activeMeta, migratedCount };

@@ -3,13 +3,7 @@ import {
   MCE_SPEC_BY_ID,
   MCE_SPEC_BY_ORDER,
 } from '../data/mceChecklistSchema';
-import {
-  CheckItemResult,
-  Customer,
-  Machine,
-  PMCheckItemEntry,
-  PMLog,
-} from '../types/pm';
+import { CheckItemResult, PMCheckItemEntry } from '../types/pm';
 
 export function formatMeasurementsOnly(entry: PMCheckItemEntry, index: number): string {
   if (entry.measurementSummary?.trim()) {
@@ -92,48 +86,6 @@ export function buildWideItemCells(entries: PMCheckItemEntry[]): string[] {
     const found = byOrder.get(spec.order);
     if (!found) return '';
     return formatSingleItemCell(found.entry, found.idx >= 0 ? found.idx : specIdx);
-  });
-}
-
-export function buildLogItemRows(
-  log: Pick<PMLog, 'LogID' | 'PMDate' | 'CusID' | 'MachineID' | 'Technician'>,
-  machine: Pick<Machine, 'Model' | 'MachineName'> | undefined,
-  customer: Pick<Customer, 'CusName'> | undefined,
-  entries: PMCheckItemEntry[]
-): string[][] {
-  const modelLabel = machine?.Model || machine?.MachineName || '';
-  const cusName = customer?.CusName || '';
-
-  return entries.map((entry, idx) => {
-    const order = entry.order ?? idx + 1;
-    const spec = MCE_SPEC_BY_ID.get(entry.templateId) ?? MCE_SPEC_BY_ORDER.get(order);
-    const meas = formatMeasurementsOnly(entry, idx);
-    const note = entry.note?.trim() ?? '';
-    const resultLabel = !entry.result
-      ? spec?.hasChoiceButtons === false || meas || note
-        ? 'บันทึกค่า'
-        : ''
-      : entry.selectedChoice?.trim() ||
-        (entry.result === 'PASS' ? 'O.K.' : entry.result === 'FIX' ? 'แก้ไข' : 'N/A');
-    const statusGroup =
-      entry.result || (spec?.hasChoiceButtons === false ? 'MEASUREMENT' : '');
-
-    return [
-      log.LogID,
-      log.PMDate,
-      log.CusID,
-      cusName,
-      log.MachineID,
-      modelLabel,
-      log.Technician,
-      String(order),
-      entry.category,
-      entry.itemName,
-      resultLabel,
-      statusGroup,
-      meas,
-      note,
-    ];
   });
 }
 

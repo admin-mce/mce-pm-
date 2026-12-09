@@ -50,7 +50,7 @@ import {
   parseCheckItemsField,
 } from '../utils/checkItemsFormat';
 import { formatSignatureSummaryText } from '../utils/signature';
-import { addDaysISO, formatThaiDate, getTodayISO } from '../utils/date';
+import { formatThaiDate, getTodayISO } from '../utils/date';
 import { downloadMCEPdf, printMCEViaIframe } from '../utils/printReport';
 import {
   evaluateSingleMachineAlert,
@@ -119,7 +119,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const [overallResult, setOverallResult] = useState<OverallPMResult | ''>('');
   const [findings, setFindings] = useState<string>('');
   const [actionTaken, setActionTaken] = useState<string>('');
-  const [nextPMDate, setNextPMDate] = useState<string>(addDaysISO(getTodayISO(), 90));
+  const [nextPMDate, setNextPMDate] = useState<string>('');
   const [nextAssignedTech, setNextAssignedTech] = useState<string>('');
   const [hasManuallySetNextTeam, setHasManuallySetNextTeam] = useState<boolean>(false);
   const [signatureName, setSignatureName] = useState<string>('');
@@ -224,9 +224,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
       setOverallResult(editingLog.OverallResult);
       setFindings(editingLog.Findings ?? '');
       setActionTaken(editingLog.ActionTaken ?? '');
-      setNextPMDate(
-        editingLog.NextPMDate || addDaysISO(editingLog.PMDate || getTodayISO(), 90)
-      );
+      setNextPMDate(editingLog.NextPMDate || '');
       setSignatureName(editingLog.SignatureName ?? '');
       setTechnicianSignature(editingLog.TechnicianSignature ?? '');
       const techName = editingLog.Technician || defaultTechnician;
@@ -303,7 +301,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
       if (m) {
         setSelectedCusID(m.CusID);
         setSelectedMachineID(m.MachineID);
-        setNextPMDate(addDaysISO(pmDate, m.PMCycleDays || 90));
+        setNextPMDate('');
         setNextAssignedTech(resolveDefaultNextTeam(m));
         setHasManuallySetNextTeam(false);
       }
@@ -357,6 +355,60 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     ? customerMap.get(selectedCusID)
     : undefined;
 
+  const previousRoundSummary = useMemo(() => {
+    if (!selectedMachine) return null;
+    const normSerial = (selectedMachine.SerialNo ?? '').trim().toLowerCase();
+    const relatedMachineIds = new Set<string>([selectedMachine.MachineID]);
+    if (normSerial) {
+      machines.forEach((m) => {
+        if ((m.SerialNo ?? '').trim().toLowerCase() === normSerial) {
+          relatedMachineIds.add(m.MachineID);
+        }
+      });
+    }
+
+    const candidates = allLogs
+      .filter((l) => {
+        if (!relatedMachineIds.has(l.MachineID)) return false;
+        if (editingLog) {
+          if (l.LogID === editingLog.LogID) return false;
+          if (editingLog.PMDate && l.PMDate > editingLog.PMDate) return false;
+          if (
+            editingLog.PMDate &&
+            l.PMDate === editingLog.PMDate &&
+            editingLog.rowNumber &&
+            l.rowNumber >= editingLog.rowNumber
+          ) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          (b.PMDate || '').localeCompare(a.PMDate || '') ||
+          b.rowNumber - a.rowNumber
+      );
+
+    const prevLog = candidates[0];
+    if (!prevLog) return null;
+
+    const meter = prevLog.MeterReading || '';
+    const fallbackTotal = meter.match(/Total:\s*([^\s·]+)\s*Hrs/i)?.[1] ?? '';
+    const fallbackLoad = meter.match(/Load:\s*([^\s·]+)\s*Hrs/i)?.[1] ?? '';
+
+    const prevTotalHrs = (prevLog.TotalHrs ?? '').trim() || fallbackTotal;
+    const prevLoadHrs = (prevLog.LoadHrs ?? '').trim() || fallbackLoad;
+    const prevTerm = (prevLog.Term ?? '').trim();
+
+    return {
+      pmDate: prevLog.PMDate,
+      totalHrs: prevTotalHrs,
+      loadHrs: prevLoadHrs,
+      term: prevTerm,
+    };
+  }, [selectedMachine, machines, allLogs, editingLog]);
+
   useEffect(() => {
     if (editingLog || hasManuallySetNextTeam) return;
     if (selectedMachine && !selectedMachine.AssignedTech) {
@@ -367,7 +419,6 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const handleSelectMachine = (machine: Machine) => {
     setSelectedMachineID(machine.MachineID);
     setSelectedCusID(machine.CusID);
-    setNextPMDate(addDaysISO(pmDate, machine.PMCycleDays || 90));
     setNextAssignedTech(resolveDefaultNextTeam(machine));
     setHasManuallySetNextTeam(false);
     setFormError(null);
@@ -375,20 +426,14 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
 
   const handleDateChange = (newDate: string) => {
     setPmDate(newDate);
-    if (selectedMachine) {
-      setNextPMDate(addDaysISO(newDate, selectedMachine.PMCycleDays || 90));
-    }
   };
 
-  const sanitizeDecimalInput = (raw: string): string => {
-    let cleaned = raw.replace(/[^0-9.-]/g, '');
-    const isNegative = cleaned.startsWith('-');
-    cleaned = cleaned.replace(/-/g, '');
-    const dotIdx = cleaned.indexOf('.');
-    if (dotIdx !== -1) {
-      cleaned = cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '');
-    }
-    return (isNegative ? '-' : '') + cleaned;
+  const isValidNumericInput = (raw: string): boolean => {
+    const trimmed = raw.trim();
+    if (!trimmed) return true;
+    const normalized = trimmed.replace(/,/g, '');
+    if (!/^-?\d+(?:\.\d+)?$/.test(normalized)) return false;
+    return Number.isFinite(Number(normalized));
   };
 
   const updateCheckResult = (
@@ -426,18 +471,17 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
   const updateMeasurement = (
     idx: number,
     fieldKey: string,
-    value: string,
-    fieldType?: 'text' | 'number' | 'select'
+    value: string
   ) => {
-    const normalizedValue = fieldType === 'number' ? sanitizeDecimalInput(value) : value;
+    setFormError(null);
     setCheckEntries((prev) =>
       prev.map((entry, i) => {
         if (i !== idx) return entry;
         const nextMeasurements = {
           ...(entry.measurements ?? {}),
-          [fieldKey]: normalizedValue,
+          [fieldKey]: value,
         };
-        if (fieldKey === 'oilType' && normalizedValue !== 'อื่นๆ') {
+        if (fieldKey === 'oilType' && value !== 'อื่นๆ') {
           nextMeasurements.oilTypeOther = '';
         }
         return {
@@ -524,8 +568,52 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
       return;
     }
 
+    const invalidNumericLabels: string[] = [];
+    if (!isValidNumericInput(totalHrs)) {
+      invalidNumericLabels.push('TOTAL Hrs.');
+    }
+    if (!isValidNumericInput(loadHrs)) {
+      invalidNumericLabels.push('LOAD Hrs.');
+    }
+    checkEntries.forEach((entry, idx) => {
+      const row = resolvedRows[idx];
+      const fields = row?.spec?.fields ?? [];
+      fields.forEach((field) => {
+        if (field.type !== 'number') return;
+        if (
+          field.showWhen &&
+          (entry.measurements?.[field.showWhen.key] ?? '') !== field.showWhen.equals
+        ) {
+          return;
+        }
+        if (field.showWhenResult && field.showWhenResult !== entry.result) {
+          return;
+        }
+        const val = entry.measurements?.[field.key] ?? '';
+        if (!isValidNumericInput(val)) {
+          invalidNumericLabels.push(`ข้อ ${row.order} (${field.label})`);
+        }
+      });
+    });
+
+    if (invalidNumericLabels.length > 0) {
+      const preview = invalidNumericLabels.slice(0, 5).join(', ');
+      setFormError(
+        `ระบุผิดประเภท: ช่องข้อมูลตัวเลขต่อไปนี้ต้องกรอกเป็นตัวเลขเท่านั้น (${preview}${
+          invalidNumericLabels.length > 5 ? ` และอีก ${invalidNumericLabels.length - 5} ช่อง` : ''
+        })`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     if (!overallResult) {
       setFormError('กรุณาเลือก "สรุปผลสภาพเครื่องจักร" ในหัวข้อที่ 4 ก่อนบันทึก');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (!nextPMDate) {
+      setFormError('กรุณากำหนดวัน PM ครั้งถัดไปในหัวข้อที่ 4');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -561,11 +649,11 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     onRequestConfirmation({
       title: isEdit ? 'ยืนยันการแก้ไขใบงานตรวจเช็ก PM' : 'ยืนยันการบันทึกใบงานตรวจเช็ก PM',
       description: isEdit
-        ? `ระบบจะอัปเดตข้อมูลใบงาน ${logId} ทั้งในแท็บ ${meta.tabs.logs} (แถวที่ ${editingLog?.rowNumber}) และแท็บ ${meta.tabs.logItems}${
+        ? `ระบบจะอัปเดตข้อมูลใบงาน ${logId} ในแท็บ ${meta.tabs.logs} (แถวที่ ${editingLog?.rowNumber})${
             hasNewerLogForMachine ? '' : ' พร้อมซิงก์สถานะเครื่องจักรล่าสุด'
           }`
-        : 'ระบบจะบันทึกข้อมูลทั้งแบบแยก 32 คอลัมน์ใน PM_Logs และแบบแยก 32 แถวในแท็บ PM_Log_Items พร้อมอัปเดตวันครบกำหนด PM ถัดไปของเครื่องจักร',
-      sheetTabSummary: `แท็บ: ${meta.tabs.logs}, ${meta.tabs.logItems}${
+        : 'ระบบจะบันทึกข้อมูลทั้งสรุปผลตรวจและแบบแยก 32 คอลัมน์ลงในแท็บ PM_Logs พร้อมอัปเดตวันครบกำหนด PM ถัดไปของเครื่องจักร',
+      sheetTabSummary: `แท็บ: ${meta.tabs.logs}${
         hasNewerLogForMachine ? '' : ` และ ${meta.tabs.machines}`
       }`,
       details: [
@@ -692,6 +780,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           setTotalHrs('');
           setLoadHrs('');
           setOverallResult('');
+          setNextPMDate('');
           setSignatureName('');
           setTechnicianSignature('');
           setShowValidation(false);
@@ -725,7 +814,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     setShowValidation(false);
     setFindings('');
     setActionTaken('');
-    setNextPMDate(addDaysISO(getTodayISO(), 90));
+    setNextPMDate('');
     setSignatureName('');
     setTechnicianSignature('');
     setFormError(null);
@@ -1217,10 +1306,15 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
 
       {/* Section 2: MCE Header Info & Running Hours */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
-        <div className="pb-3 border-b border-slate-200">
+        <div className="pb-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-slate-900">
             2. ข้อมูลหน้างานและชั่วโมงการทำงาน (TOTAL / LOAD Hrs.)
           </h2>
+          {previousRoundSummary && (
+            <span className="text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-md tabular-nums">
+              ตรวจครั้งล่าสุด: {formatThaiDate(previousRoundSummary.pmDate)}
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -1246,7 +1340,14 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">TERM (งวดที่)</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              TERM (งวดที่)
+              {previousRoundSummary && (
+                <span className="ml-1.5 font-mono font-semibold text-blue-700">
+                  (ครั้งล่าสุด: {previousRoundSummary.term || '—'})
+                </span>
+              )}
+            </label>
             <input
               type="text"
               value={term}
@@ -1270,25 +1371,63 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">TOTAL Hrs.</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              TOTAL Hrs.
+              {previousRoundSummary && (
+                <span className="ml-1.5 font-mono font-semibold text-blue-700 tabular-nums">
+                  (ครั้งล่าสุด: {previousRoundSummary.totalHrs || '—'})
+                </span>
+              )}
+            </label>
             <input
               type="text"
-              inputMode="numeric"
+              inputMode="decimal"
               value={totalHrs}
-              onChange={(e) => setTotalHrs(e.target.value)}
-              className="w-full h-11 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              onChange={(e) => {
+                setTotalHrs(e.target.value);
+                setFormError(null);
+              }}
+              className={`w-full h-11 px-3 text-sm font-mono tabular-nums rounded-lg focus:outline-none focus:ring-2 ${
+                !isValidNumericInput(totalHrs)
+                  ? 'bg-red-50/60 border border-red-500 text-red-900 focus:ring-red-600'
+                  : 'bg-white border border-slate-300 focus:ring-blue-600'
+              }`}
             />
+            {!isValidNumericInput(totalHrs) && (
+              <p className="mt-1 text-[11px] font-semibold text-red-600">
+                ระบุผิดประเภท (กรุณากรอกเฉพาะตัวเลข)
+              </p>
+            )}
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1.5">LOAD Hrs.</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              LOAD Hrs.
+              {previousRoundSummary && (
+                <span className="ml-1.5 font-mono font-semibold text-blue-700 tabular-nums">
+                  (ครั้งล่าสุด: {previousRoundSummary.loadHrs || '—'})
+                </span>
+              )}
+            </label>
             <input
               type="text"
-              inputMode="numeric"
+              inputMode="decimal"
               value={loadHrs}
-              onChange={(e) => setLoadHrs(e.target.value)}
-              className="w-full h-11 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              onChange={(e) => {
+                setLoadHrs(e.target.value);
+                setFormError(null);
+              }}
+              className={`w-full h-11 px-3 text-sm font-mono tabular-nums rounded-lg focus:outline-none focus:ring-2 ${
+                !isValidNumericInput(loadHrs)
+                  ? 'bg-red-50/60 border border-red-500 text-red-900 focus:ring-red-600'
+                  : 'bg-white border border-slate-300 focus:ring-blue-600'
+              }`}
             />
+            {!isValidNumericInput(loadHrs) && (
+              <p className="mt-1 text-[11px] font-semibold text-red-600">
+                ระบุผิดประเภท (กรุณากรอกเฉพาะตัวเลข)
+              </p>
+            )}
           </div>
 
           <div className="col-span-2 sm:col-span-1 lg:col-span-2">
@@ -1499,6 +1638,8 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                         <div className="sm:pl-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                           {visibleFields.map((field) => {
                             const val = entry.measurements?.[field.key] ?? '';
+                            const isInvalidNum =
+                              field.type === 'number' && !isValidNumericInput(val);
                             return (
                               <div key={field.key} className="space-y-1">
                                 <label className="block text-[11px] font-medium text-slate-500 truncate">
@@ -1508,7 +1649,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                                   <select
                                     value={val}
                                     onChange={(e) =>
-                                      updateMeasurement(index, field.key, e.target.value, field.type)
+                                      updateMeasurement(index, field.key, e.target.value)
                                     }
                                     className="w-full h-10 px-2.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
                                   >
@@ -1519,25 +1660,29 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                                     ))}
                                   </select>
                                 ) : (
-                                  <div className="relative flex items-center">
+                                  <div>
                                     <input
                                       type="text"
                                       inputMode={field.type === 'number' ? 'decimal' : undefined}
                                       value={val}
                                       onChange={(e) =>
-                                        updateMeasurement(
-                                          index,
-                                          field.key,
-                                          e.target.value,
-                                          field.type
-                                        )
+                                        updateMeasurement(index, field.key, e.target.value)
                                       }
                                       className={`w-full h-10 px-2.5 text-xs ${
                                         field.type === 'text'
                                           ? 'font-sans'
                                           : 'font-mono tabular-nums'
-                                      } bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white`}
+                                      } rounded-lg focus:outline-none focus:ring-2 ${
+                                        isInvalidNum
+                                          ? 'bg-red-50/70 border border-red-500 text-red-900 focus:ring-red-600'
+                                          : 'bg-slate-50 border border-slate-300 focus:ring-blue-600 focus:bg-white'
+                                      }`}
                                     />
+                                    {isInvalidNum && (
+                                      <p className="mt-1 text-[11px] font-semibold text-red-600">
+                                        ระบุผิดประเภท (กรุณากรอกเฉพาะตัวเลข)
+                                      </p>
+                                    )}
                                   </div>
                                 )}
                               </div>
@@ -1647,15 +1792,28 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              กำหนดวัน PM ครั้งถัดไป
+              กำหนดวัน PM ครั้งถัดไป (ช่างเป็นผู้กำหนดเอง) *
+              {showValidation && !nextPMDate && (
+                <span className="ml-2 text-amber-700 font-semibold">(กรุณาเลือกวันที่)</span>
+              )}
             </label>
             <input
               type="date"
               value={nextPMDate}
-              onChange={(e) => setNextPMDate(e.target.value)}
+              onChange={(e) => {
+                setNextPMDate(e.target.value);
+                setFormError(null);
+              }}
               required
-              className="w-full h-11 px-3 text-sm tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className={`w-full h-11 px-3 text-sm tabular-nums rounded-lg focus:outline-none focus:ring-2 ${
+                showValidation && !nextPMDate
+                  ? 'bg-amber-50/50 border border-amber-500 focus:ring-amber-500'
+                  : 'bg-white border border-slate-300 focus:ring-blue-600'
+              }`}
             />
+            <p className="mt-1 text-[11px] text-slate-500">
+              ระบบไม่ล็อกวันล่วงหน้าอัตโนมัติ ให้ช่างกำหนดวันเข้าตรวจครั้งถัดไปตามหน้างานจริง
+            </p>
           </div>
 
           <div>

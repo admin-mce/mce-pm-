@@ -33,8 +33,10 @@ import {
 } from '../types/pm';
 import {
   appendRows,
+  deleteLegacyLogItemsTabs,
   deleteSheetRow,
   ensureUsersTab,
+  findLegacyLogItemsSheets,
   replaceChecklistWithMCETemplate,
   saveCustomer,
   saveTechUser,
@@ -125,6 +127,33 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
     return { cus, mc, pm, job, total: cus + mc + pm + job };
   }, [customers, machines, logs, jobReports]);
 
+  const legacyLogItemsSheets = useMemo(() => findLegacyLogItemsSheets(meta), [meta]);
+
+  const handleDeleteLegacyLogItemsTab = () => {
+    if (legacyLogItemsSheets.length === 0) return;
+    const tabNames = legacyLogItemsSheets.map((s) => s.title).join(', ');
+    setSeedNotice(null);
+    onRequestConfirmation({
+      title: `ลบแท็บ ${tabNames} ออกจาก Google Sheet`,
+      description:
+        'แอปได้เปลี่ยนไปอ่านและบันทึกข้อมูลทั้งหมดผ่านแท็บ PM_Logs (ครบทั้งสรุปและ 32 คอลัมน์ S–AX) แล้ว การลบแท็บนี้จะช่วยประหยัดพื้นที่ไฟล์ Google Sheet โดยไม่กระทบข้อมูลใบงาน PM ใดๆ',
+      sheetTabSummary: `ไฟล์: ${meta.title}`,
+      details: [
+        { label: 'แท็บที่จะลบถาวร', value: tabNames },
+        { label: 'แท็บหลักที่ยังอยู่ครบ', value: `${meta.tabs.logs}, ${meta.tabs.machines}, ${meta.tabs.customers}` },
+      ],
+      confirmLabel: 'ลบแท็บ PM_Log_Items ทันที',
+      variant: 'danger',
+      onConfirm: async () => {
+        const res = await deleteLegacyLogItemsTabs(meta);
+        if (res.deletedTitles.length > 0) {
+          setSeedNotice(`ลบแท็บ ${res.deletedTitles.join(', ')} ออกจากไฟล์ Google Sheet เรียบร้อยแล้ว`);
+        }
+        await onMetaUpdated(res.updatedMeta);
+      },
+    });
+  };
+
   const handleSeedDemoData = () => {
     setSeedNotice(null);
     onRequestConfirmation({
@@ -175,7 +204,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
           res.deletedLogs +
           res.deletedJobReports;
         setSeedNotice(
-          `ลบข้อมูลตัวอย่างเรียบร้อยแล้ว ${totalDeleted} รายการหลัก (และรายการตรวจย่อย ${res.deletedLogItems} แถว) ข้อมูลจริงและ Users ยังอยู่ครบ`
+          `ลบข้อมูลตัวอย่างเรียบร้อยแล้ว ${totalDeleted} รายการ ข้อมูลจริงและ Users ยังอยู่ครบ`
         );
         await onDataUpdated();
       },
@@ -1160,6 +1189,29 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
             </a>
           </div>
 
+          {legacyLogItemsSheets.length > 0 && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-amber-950">
+                  พบแท็บเก่าที่ไม่ได้ใช้งานแล้ว:{' '}
+                  <span className="font-mono">{legacyLogItemsSheets.map((s) => s.title).join(', ')}</span>
+                </div>
+                <p className="text-xs text-amber-800 leading-relaxed">
+                  ระบบไม่ได้ใช้งานแท็บนี้แล้ว (ข้อมูล 32 ข้ออยู่ในแท็บ{' '}
+                  <span className="font-mono font-semibold">{meta.tabs.logs}</span> ครบถ้วน) สามารถลบออกเพื่อประหยัดพื้นที่ Google Sheet ได้ทันที
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDeleteLegacyLogItemsTab}
+                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>ลบแท็บ {legacyLogItemsSheets[0].title}</span>
+              </button>
+            </div>
+          )}
+
           <div className="space-y-2 text-xs">
             <div className="font-semibold text-slate-700">แท็บที่เชื่อมต่ออยู่</div>
             <div className="grid grid-cols-2 gap-2.5">
@@ -1180,9 +1232,9 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                 <div className="font-mono font-semibold text-slate-900 mt-0.5">{meta.tabs.logs}</div>
               </div>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-                <div className="text-slate-500">แท็บรายการตรวจเช็ก (แยก 32 แถว)</div>
+                <div className="text-slate-500">แท็บใบแจ้งซ่อม / Job Report</div>
                 <div className="font-mono font-semibold text-slate-900 mt-0.5">
-                  {meta.tabs.logItems}
+                  {meta.tabs.jobReports}
                 </div>
               </div>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">

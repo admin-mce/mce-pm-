@@ -29,7 +29,7 @@ import {
   normalizeTeamCode,
   PM_FIELD_TEAMS,
 } from '../utils/access';
-import { addDaysISO, diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
+import { diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
 
 interface MachinesViewProps {
@@ -150,7 +150,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
     setFLocation('');
     setFCycleDays('90');
     setFLastPMDate(today);
-    setFNextPMDate(addDaysISO(today, 90));
+    setFNextPMDate('');
     setFStatus('Normal');
     setFBrand('KAESER');
     setFPartNo('');

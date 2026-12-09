@@ -21,7 +21,6 @@ import {
 } from '../types/pm';
 import { normalizeTeamCode, PM_FIELD_TEAMS } from './access';
 import {
-  buildLogItemRows,
   buildWideItemCells,
   formatCheckItemsForSheet,
 } from './checkItemsFormat';
@@ -35,7 +34,6 @@ export interface SeedDemoResult {
   addedCustomers: number;
   addedMachines: number;
   addedLogs: number;
-  addedLogItems: number;
   addedJobReports: number;
   skippedExisting: number;
 }
@@ -44,7 +42,6 @@ export interface ClearDemoResult {
   deletedCustomers: number;
   deletedMachines: number;
   deletedLogs: number;
-  deletedLogItems: number;
   deletedJobReports: number;
 }
 
@@ -438,7 +435,7 @@ function buildDemoCheckItems(opts: {
  * Generates and appends 100 realistic sample records into Google Sheet:
  *   - 20 Customers (CUS-DEMO-01 .. CUS-DEMO-20)
  *   - 30 Machines  (MC-DEMO-001 .. MC-DEMO-030)
- *   - 35 PM_Logs   (PM-DEMO-001 .. PM-DEMO-035) + 1,120 PM_Log_Items rows
+ *   - 35 PM_Logs   (PM-DEMO-001 .. PM-DEMO-035) with 32 wide columns
  *   - 15 Job_Reports (EMR-DEMO-.. / JOB-DEMO-..)
  * Total = 100 sample records. NEVER adds or modifies any row in the Users tab.
  */
@@ -451,19 +448,17 @@ export async function seedSampleTestData(
 
   const today = getTodayISO();
 
-  const [existingCusCol, existingMcCol, existingLogCol, existingItemLogCol, existingJobCol] =
+  const [existingCusCol, existingMcCol, existingLogCol, existingJobCol] =
     await Promise.all([
       readTabColumnA(activeMeta.spreadsheetId, activeMeta.tabs.customers),
       readTabColumnA(activeMeta.spreadsheetId, activeMeta.tabs.machines),
       readTabColumnA(activeMeta.spreadsheetId, activeMeta.tabs.logs),
-      readTabColumnA(activeMeta.spreadsheetId, activeMeta.tabs.logItems),
       readTabColumnA(activeMeta.spreadsheetId, activeMeta.tabs.jobReports),
     ]);
 
   const cusIdSet = new Set(existingCusCol.slice(1).filter(Boolean));
   const mcIdSet = new Set(existingMcCol.slice(1).filter(Boolean));
   const logIdSet = new Set(existingLogCol.slice(1).filter(Boolean));
-  const itemLogIdSet = new Set(existingItemLogCol.slice(1).filter(Boolean));
   const jobIdSet = new Set(existingJobCol.slice(1).filter(Boolean));
 
   let skippedExisting = 0;
@@ -634,12 +629,10 @@ export async function seedSampleTestData(
 
   const cusMap = new Map(demoCustomers.map((c) => [c.CusID, c]));
   const logRowsToAppend: string[][] = [];
-  const logItemRowsToAppend: string[][] = [];
 
   logPlans.forEach((plan, idx) => {
     const logId = `PM-DEMO-${String(idx + 1).padStart(3, '0')}`;
     const machine = demoMachines[plan.machineIdx];
-    const customer = cusMap.get(machine.CusID);
     const compInfo = DEMO_COMPANIES[plan.machineIdx % DEMO_COMPANIES.length];
     const spec = KAESER_SPECS[plan.machineIdx % KAESER_SPECS.length];
     const teamCode = normalizeTeamCode(machine.AssignedTech) || 'A';
@@ -725,11 +718,6 @@ export async function seedSampleTestData(
         ...wideCells,
         logObj.TechnicianSignature ?? '',
       ]);
-    }
-
-    if (!itemLogIdSet.has(logId)) {
-      itemLogIdSet.add(logId);
-      logItemRowsToAppend.push(...buildLogItemRows(logObj, machine, customer, entries));
     }
   });
 
@@ -1019,9 +1007,6 @@ export async function seedSampleTestData(
   if (logRowsToAppend.length > 0) {
     await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logs, logRowsToAppend);
   }
-  if (logItemRowsToAppend.length > 0) {
-    await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.logItems, logItemRowsToAppend);
-  }
   if (jobRowsToAppend.length > 0) {
     await appendRows(activeMeta.spreadsheetId, activeMeta.tabs.jobReports, jobRowsToAppend);
   }
@@ -1031,7 +1016,6 @@ export async function seedSampleTestData(
     addedCustomers: customerRowsToAppend.length,
     addedMachines: machineRowsToAppend.length,
     addedLogs: logRowsToAppend.length,
-    addedLogItems: logItemRowsToAppend.length,
     addedJobReports: jobRowsToAppend.length,
     skippedExisting,
   };
@@ -1056,11 +1040,10 @@ export async function deleteDemoSampleData(meta: SpreadsheetMeta): Promise<Clear
     return rowNums;
   };
 
-  const [cusRows, mcRows, logRows, itemRows, jobRows] = await Promise.all([
+  const [cusRows, mcRows, logRows, jobRows] = await Promise.all([
     findDemoRows(meta.tabs.customers),
     findDemoRows(meta.tabs.machines),
     findDemoRows(meta.tabs.logs),
-    findDemoRows(meta.tabs.logItems),
     findDemoRows(meta.tabs.jobReports),
   ]);
 
@@ -1071,7 +1054,6 @@ export async function deleteDemoSampleData(meta: SpreadsheetMeta): Promise<Clear
   };
 
   await deleteForTab(meta.tabs.jobReports, jobRows);
-  await deleteForTab(meta.tabs.logItems, itemRows);
   await deleteForTab(meta.tabs.logs, logRows);
   await deleteForTab(meta.tabs.machines, mcRows);
   await deleteForTab(meta.tabs.customers, cusRows);
@@ -1080,7 +1062,6 @@ export async function deleteDemoSampleData(meta: SpreadsheetMeta): Promise<Clear
     deletedCustomers: cusRows.length,
     deletedMachines: mcRows.length,
     deletedLogs: logRows.length,
-    deletedLogItems: itemRows.length,
     deletedJobReports: jobRows.length,
   };
 }
