@@ -358,7 +358,13 @@ export default function App() {
       return;
     }
     if (spreadsheetMeta) {
-      await refreshAllData(spreadsheetMeta);
+      try {
+        const freshMeta = await fetchSpreadsheetMeta(spreadsheetMeta.spreadsheetId);
+        setSpreadsheetMeta(freshMeta);
+        await refreshAllData(freshMeta);
+      } catch {
+        await refreshAllData(spreadsheetMeta);
+      }
     }
   };
 

@@ -1212,7 +1212,7 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
             </div>
           )}
 
-          <div className="space-y-2 text-xs">
+          <div className="space-y-3 text-xs">
             <div className="font-semibold text-slate-700">แท็บที่เชื่อมต่ออยู่</div>
             <div className="grid grid-cols-2 gap-2.5">
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
@@ -1250,6 +1250,86 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                 </div>
               </div>
             </div>
+
+            {(() => {
+              const GOOGLE_CELL_LIMIT = 10_000_000;
+              const sheetGridRows = meta.sheets.map((s) => {
+                const rows = s.rowCount ?? 0;
+                const cols = s.columnCount ?? 0;
+                return {
+                  title: s.title,
+                  rows,
+                  cols,
+                  cells: rows * cols,
+                };
+              });
+              const totalGridCells = sheetGridRows.reduce((sum, s) => sum + s.cells, 0);
+              const dataTabBreakdown = [
+                { label: meta.tabs.customers, rows: customers.length + 1, cols: 6 },
+                { label: meta.tabs.machines, rows: machines.length + 1, cols: 16 },
+                { label: meta.tabs.logs, rows: logs.length + 1, cols: 51 },
+                { label: meta.tabs.jobReports, rows: jobReports.length + 1, cols: 28 },
+                { label: meta.tabs.checklists, rows: checklists.length + 1, cols: 7 },
+                { label: meta.tabs.users, rows: users.length + 1, cols: 6 },
+              ];
+              const totalPopulatedCells = dataTabBreakdown.reduce(
+                (sum, d) => sum + d.rows * d.cols,
+                0
+              );
+              const pctUsed = (totalGridCells / GOOGLE_CELL_LIMIT) * 100;
+
+              return (
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">
+                      การใช้พื้นที่เซลล์ Google Sheet (เทียบโควตา 10 ล้านเซลล์)
+                    </span>
+                    <span className="font-mono font-semibold text-blue-700">
+                      {totalGridCells.toLocaleString('th-TH')} / 10,000,000 เซลล์ ({pctUsed.toFixed(2)}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        pctUsed >= 80
+                          ? 'bg-red-600'
+                          : pctUsed >= 50
+                          ? 'bg-amber-500'
+                          : 'bg-blue-600'
+                      }`}
+                      style={{ width: `${Math.min(100, Math.max(1, pctUsed))}%` }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span>
+                      เซลล์ที่มีข้อมูลจริง (จาก {customers.length + machines.length + logs.length + jobReports.length + checklists.length + users.length} แถวข้อมูล):{' '}
+                      <strong className="font-mono text-slate-900">
+                        {totalPopulatedCells.toLocaleString('th-TH')} เซลล์
+                      </strong>
+                    </span>
+                    <span>
+                      พื้นที่ตารางรวมทุกแท็บ: <strong className="font-mono text-slate-900">{totalGridCells.toLocaleString('th-TH')} เซลล์</strong>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-[11px]">
+                    {sheetGridRows.map((s) => (
+                      <div
+                        key={s.title}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded bg-white border border-slate-200"
+                      >
+                        <span className="font-mono text-slate-700 truncate pr-2">{s.title}</span>
+                        <span className="font-mono text-slate-500 whitespace-nowrap">
+                          {s.rows.toLocaleString('th-TH')}×{s.cols} ={' '}
+                          <strong className="text-slate-900">
+                            {s.cells.toLocaleString('th-TH')}
+                          </strong>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">

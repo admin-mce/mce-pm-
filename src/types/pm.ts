@@ -145,7 +145,7 @@ export interface SpreadsheetMeta {
   spreadsheetId: string;
   title: string;
   spreadsheetUrl: string;
-  sheets: Array<{ sheetId: number; title: string; columnCount?: number }>;
+  sheets: Array<{ sheetId: number; title: string; rowCount?: number; columnCount?: number }>;
   tabs: SheetTabNames;
 }
 

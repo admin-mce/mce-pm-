@@ -441,17 +441,25 @@ function detectTabsFromTitles(sheetTitles: string[]): SheetTabNames {
 export async function fetchSpreadsheetMeta(spreadsheetId: string): Promise<SpreadsheetMeta> {
   const cleanId = extractSpreadsheetId(spreadsheetId);
   const data = await authorizedFetch(
-    `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}?fields=spreadsheetId,properties.title,spreadsheetUrl,sheets.properties(sheetId,title,gridProperties.columnCount)`
+    `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}?fields=spreadsheetId,properties.title,spreadsheetUrl,sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))`
   );
 
-  const sheets: Array<{ sheetId: number; title: string; columnCount?: number }> = (
-    data.sheets ?? []
-  ).map(
+  const sheets: Array<{
+    sheetId: number;
+    title: string;
+    rowCount?: number;
+    columnCount?: number;
+  }> = (data.sheets ?? []).map(
     (s: {
-      properties: { sheetId: number; title: string; gridProperties?: { columnCount?: number } };
+      properties: {
+        sheetId: number;
+        title: string;
+        gridProperties?: { rowCount?: number; columnCount?: number };
+      };
     }) => ({
       sheetId: s.properties.sheetId,
       title: s.properties.title,
+      rowCount: s.properties.gridProperties?.rowCount,
       columnCount: s.properties.gridProperties?.columnCount,
     })
   );
@@ -504,14 +512,22 @@ export async function createPMDatabaseSpreadsheet(
   });
 
   const spreadsheetId: string = created.spreadsheetId;
-  const sheets: Array<{ sheetId: number; title: string; columnCount?: number }> = (
-    created.sheets ?? []
-  ).map(
+  const sheets: Array<{
+    sheetId: number;
+    title: string;
+    rowCount?: number;
+    columnCount?: number;
+  }> = (created.sheets ?? []).map(
     (s: {
-      properties: { sheetId: number; title: string; gridProperties?: { columnCount?: number } };
+      properties: {
+        sheetId: number;
+        title: string;
+        gridProperties?: { rowCount?: number; columnCount?: number };
+      };
     }) => ({
       sheetId: s.properties.sheetId,
       title: s.properties.title,
+      rowCount: s.properties.gridProperties?.rowCount,
       columnCount: s.properties.gridProperties?.columnCount,
     })
   );

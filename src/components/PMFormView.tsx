@@ -313,6 +313,33 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     [customers]
   );
 
+  const selectableCustomers = useMemo(() => {
+    if (access.isAdmin) {
+      return customers;
+    }
+    const eligibleMachines = showAllMachinesForTech
+      ? machines
+      : machines.filter((m) => doesMachineBelongToUser(m, access, users));
+
+    const allowedCusIds = new Set(eligibleMachines.map((m) => m.CusID));
+    if (editingLog?.CusID) {
+      allowedCusIds.add(editingLog.CusID);
+    }
+    if (preselectedMachineId) {
+      const pre = machines.find((m) => m.MachineID === preselectedMachineId);
+      if (pre?.CusID) allowedCusIds.add(pre.CusID);
+    }
+    return customers.filter((c) => allowedCusIds.has(c.CusID));
+  }, [
+    access,
+    customers,
+    machines,
+    users,
+    showAllMachinesForTech,
+    editingLog,
+    preselectedMachineId,
+  ]);
+
   const filteredMachines = useMemo(() => {
     const q = machineQuery.trim().toLowerCase();
     return machines.filter((m) => {
@@ -1151,7 +1178,21 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                 <input
                   type="checkbox"
                   checked={showAllMachinesForTech}
-                  onChange={(e) => setShowAllMachinesForTech(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setShowAllMachinesForTech(checked);
+                    if (!checked) {
+                      const teamCusIds = new Set(
+                        machines
+                          .filter((m) => doesMachineBelongToUser(m, access, users))
+                          .map((m) => m.CusID)
+                      );
+                      if (selectedCusID && !teamCusIds.has(selectedCusID)) {
+                        setSelectedCusID('');
+                        setSelectedMachineID('');
+                      }
+                    }
+                  }}
                   className="w-4 h-4 rounded border-slate-300 text-blue-700"
                 />
                 <span>แสดงเครื่องจักรทุกทีม</span>
@@ -1176,8 +1217,8 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               }}
               className="w-full h-11 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              <option value="">ลูกค้าทั้งหมด ({customers.length})</option>
-              {customers.map((c) => (
+              <option value="">ลูกค้าทั้งหมด ({selectableCustomers.length})</option>
+              {selectableCustomers.map((c) => (
                 <option key={c.CusID + c.rowNumber} value={c.CusID}>
                   {c.CusID} — {c.CusName}
                 </option>
