@@ -139,7 +139,7 @@ export const SparePartAlertMonitor: React.FC<SparePartAlertMonitorProps> = ({
 
     if (item.parsedHours.rawText) {
       return (
-        <span className="text-xs font-medium text-orange-900 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded inline-block">
+        <span className="text-[11px] font-medium text-orange-900 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded inline-block max-w-full break-words whitespace-normal text-left leading-snug">
           {item.parsedHours.rawText}
         </span>
       );
@@ -289,9 +289,9 @@ export const SparePartAlertMonitor: React.FC<SparePartAlertMonitorProps> = ({
       {/* Header */}
       <div className="px-4 sm:px-5 py-4 border-b border-slate-200 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
             <Wrench className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
-            <div>
+            <div className="min-w-0">
               <h2 className="text-base font-semibold text-slate-900">
                 ติดตามอายุการใช้งานอะไหล่และแจ้งเตือน PM (Spare Part & PM Alert Engine)
               </h2>
@@ -484,25 +484,17 @@ export const SparePartAlertMonitor: React.FC<SparePartAlertMonitorProps> = ({
           </div>
 
           {viewMode === 'table' && (
-            <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse">
+            <div className="hidden lg:block w-full">
+              <table className="w-full table-fixed text-xs text-left border-collapse">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
-                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">ระดับ</th>
-                    <th className="py-2.5 px-3 font-semibold">ลูกค้า / รุ่น / Serial No.</th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      TOTAL Hrs.
-                    </th>
-                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">PM ล่าสุด / Next PM</th>
-                    <th className="py-2.5 px-3 font-semibold">อะไหล่ / น้ำมัน</th>
-                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">สถานะที่เลือก</th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      ชั่วโมงคงเหลือ
-                    </th>
-                    <th className="py-2.5 px-3 font-semibold">หมายเหตุ / แจ้งเตือน</th>
-                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
-                      จัดการ
-                    </th>
+                    <th className="w-[12%] py-2.5 px-2.5 font-semibold">ระดับ / สถานะ</th>
+                    <th className="w-[20%] py-2.5 px-2.5 font-semibold">ลูกค้า / รุ่น / Serial No.</th>
+                    <th className="w-[15%] py-2.5 px-2.5 font-semibold">TOTAL / รอบ PM</th>
+                    <th className="w-[18%] py-2.5 px-2.5 font-semibold">อะไหล่ / น้ำมัน</th>
+                    <th className="w-[11%] py-2.5 px-2.5 font-semibold text-right">ชั่วโมงคงเหลือ</th>
+                    <th className="w-[15%] py-2.5 px-2.5 font-semibold">หมายเหตุ / แจ้งเตือน</th>
+                    <th className="w-[9%] py-2.5 px-2.5 font-semibold text-right">จัดการ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -510,44 +502,56 @@ export const SparePartAlertMonitor: React.FC<SparePartAlertMonitorProps> = ({
                     const style = getSeverityStyle(item.severity);
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/80 align-top">
-                        <td className="py-2.5 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5">
                           <span
-                            className={`px-2 py-0.5 text-[10px] font-bold border rounded inline-flex items-center gap-1 ${style.badgeClass}`}
+                            className={`px-1.5 py-0.5 text-[10px] font-bold border rounded inline-flex items-center gap-1 whitespace-nowrap ${style.badgeClass}`}
                           >
                             {item.severity === 'OVERDUE' ? (
-                              <AlertOctagon className="w-3 h-3" />
+                              <AlertOctagon className="w-3 h-3 shrink-0" />
                             ) : item.severity === 'ENV_ALERT' ? (
-                              <ThermometerSun className="w-3 h-3" />
+                              <ThermometerSun className="w-3 h-3 shrink-0" />
                             ) : item.severity === 'WARNING' ? (
-                              <AlertTriangle className="w-3 h-3" />
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
                             ) : (
-                              <CheckCircle2 className="w-3 h-3" />
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
                             )}
                             <span>{style.label}</span>
                           </span>
+                          <div
+                            className={`mt-1 text-[11px] font-semibold break-words ${
+                              item.isChangedReset
+                                ? 'text-blue-700'
+                                : item.status === 'N/A'
+                                ? 'text-slate-400'
+                                : 'text-slate-700'
+                            }`}
+                          >
+                            {item.status}
+                          </div>
                         </td>
 
-                        <td className="py-2.5 px-3 min-w-[210px]">
-                          <div className="font-semibold text-slate-900">{item.customerName}</div>
-                          <div className="text-[11px] text-slate-600 mt-0.5">
+                        <td className="py-2.5 px-2.5">
+                          <div className="font-semibold text-slate-900 break-words leading-snug">
+                            {item.customerName}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5 break-words">
                             {item.brand} / {item.model}
                           </div>
-                          <div className="text-[11px] font-mono text-slate-500 tabular-nums">
+                          <div className="text-[11px] font-mono text-slate-500 tabular-nums break-all">
                             S/N: {item.serialNo || '—'} · {item.machineId}
                           </div>
                         </td>
 
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 font-mono tabular-nums">
                           <div className="font-semibold text-slate-900">
-                            {item.totalHrs || '—'}
+                            Total: {item.totalHrs || '—'}
                           </div>
                           {item.loadHrs && (
                             <div className="text-[10px] text-slate-500">Load: {item.loadHrs}</div>
                           )}
-                        </td>
-
-                        <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap">
-                          <div className="text-slate-700">{formatThaiDate(item.pmDate)}</div>
+                          <div className="text-[11px] text-slate-700 mt-1">
+                            PM: {formatThaiDate(item.pmDate)}
+                          </div>
                           <div
                             className={`text-[11px] font-semibold mt-0.5 ${
                               item.daysUntilNextPm !== null && item.daysUntilNextPm < 0
@@ -561,53 +565,43 @@ export const SparePartAlertMonitor: React.FC<SparePartAlertMonitorProps> = ({
                           </div>
                         </td>
 
-                        <td className="py-2.5 px-3 min-w-[170px]">
-                          <div className="font-semibold text-slate-900">{item.partName}</div>
+                        <td className="py-2.5 px-2.5">
+                          <div className="font-semibold text-slate-900 break-words leading-snug">
+                            {item.partName}
+                          </div>
                           {item.oilType && (
-                            <div className="text-[11px] font-semibold text-blue-700 mt-0.5">
-                              ชนิดน้ำมัน: {item.oilType}
+                            <div className="text-[11px] font-semibold text-blue-700 mt-0.5 break-words">
+                              น้ำมัน: {item.oilType}
                             </div>
                           )}
-                          <div className="text-[10px] text-slate-500 mt-0.5">
+                          <div className="text-[10px] text-slate-500 mt-0.5 break-words leading-snug">
                             {item.standardInterval}
                           </div>
                         </td>
 
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span
-                            className={`text-xs font-semibold ${
-                              item.isChangedReset
-                                ? 'text-blue-700'
-                                : item.status === 'N/A'
-                                ? 'text-slate-400'
-                                : 'text-slate-800'
-                            }`}
-                          >
-                            {item.status}
-                          </span>
-                        </td>
-
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 text-right">
                           {renderRemainingHoursCell(item)}
                         </td>
 
-                        <td className="py-2.5 px-3 min-w-[190px] max-w-[260px]">
-                          <div className="text-slate-800 break-words">{item.alertReason}</div>
+                        <td className="py-2.5 px-2.5">
+                          <div className="text-slate-800 break-words leading-snug">
+                            {item.alertReason}
+                          </div>
                           {item.note && item.note !== item.alertReason && (
-                            <div className="text-[11px] text-slate-500 mt-0.5 break-words">
+                            <div className="text-[11px] text-slate-500 mt-0.5 break-words leading-snug">
                               หมายเหตุ: {item.note}
                             </div>
                           )}
                         </td>
 
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
+                        <td className="py-2.5 px-2.5 text-right">
+                          <div className="flex flex-col items-end gap-1">
                             {item.latestLog && (
                               <button
                                 type="button"
                                 onClick={() => onViewLog(item.latestLog!)}
                                 title="ดูใบงาน PM ล่าสุด"
-                                className="px-2 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
+                                className="w-full max-w-[68px] px-2 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md text-center whitespace-nowrap"
                               >
                                 ใบงาน
                               </button>
@@ -617,7 +611,7 @@ export const SparePartAlertMonitor: React.FC<SparePartAlertMonitorProps> = ({
                                 type="button"
                                 onClick={() => onStartPMForMachine(item.machineId)}
                                 title="บันทึกตรวจ PM ใหม่"
-                                className="px-2 py-1 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md"
+                                className="w-full max-w-[68px] px-2 py-1 text-[11px] font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md text-center whitespace-nowrap"
                               >
                                 PM
                               </button>
