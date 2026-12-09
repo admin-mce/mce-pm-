@@ -26,10 +26,20 @@ export function buildJobReportPdfFilename(report: Pick<JobReport, 'ReportID'>): 
   return `${prefix}${safeId}.pdf`;
 }
 
+function buildMceLogoDataUri(width = 68, height = 38, fontSize = 19.5): string {
+  const baselineY = (height / 2 + fontSize * 0.358).toFixed(2);
+  const centerX = (width / 2).toFixed(1);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect x="1.25" y="1.25" width="${width - 2.5}" height="${height - 2.5}" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="2.2"/><text x="${centerX}" y="${baselineY}" fill="#0f172a" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="800" letter-spacing="0.5" text-anchor="middle">MCE</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 function checkboxMarkup(checked: boolean): string {
-  return checked
-    ? `<span style="display:inline-block;width:15px;height:15px;border:1.5px solid #0f172a;font-size:11px;font-weight:700;line-height:13px;text-align:center;background:#ffffff;color:#0f172a;vertical-align:middle;margin-right:6px;">✓</span>`
-    : `<span style="display:inline-block;width:15px;height:15px;border:1.5px solid #0f172a;background:#ffffff;vertical-align:middle;margin-right:6px;"></span>`;
+  const tick = checked
+    ? `<polyline points="4.1,8.3 6.9,11.1 12.1,5.1" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+    : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="2" fill="#ffffff" stroke="#0f172a" stroke-width="1.6"/>${tick}</svg>`;
+  const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return `<img src="${uri}" alt="${checked ? 'checked' : 'unchecked'}" width="16" height="16" style="display:inline-block;width:16px;height:16px;vertical-align:middle;margin-right:7px;" />`;
 }
 
 function buildSignatureDataUri(paths: string[]): string {
@@ -188,16 +198,6 @@ export function buildJobReportPrintableHtml(
       padding-bottom: 10px;
       vertical-align: middle;
     }
-    .logo-box {
-      display: inline-block;
-      font-size: 24px;
-      font-weight: 700;
-      line-height: 1.1;
-      color: #0f172a;
-      border: 2px solid #0f172a;
-      padding: 5px 10px;
-      border-radius: 4px;
-    }
     .doc-box {
       border: 1px solid #cbd5e1;
       background: #f8fafc;
@@ -324,12 +324,12 @@ export function buildJobReportPrintableHtml(
     <!-- Company Header -->
     <table class="header-table">
       <colgroup>
-        <col style="width:76px;" />
+        <col style="width:78px;" />
         <col />
         <col style="width:165px;" />
       </colgroup>
       <tr>
-        <td><span class="logo-box">MCE</span></td>
+        <td><img src="${buildMceLogoDataUri(68, 38, 19.5)}" alt="MCE" width="68" height="38" style="display:block;width:68px;height:38px;" /></td>
         <td style="padding-right:10px;">
           <div style="font-size:15.5px;font-weight:700;color:#0f172a;line-height:1.3;">
             บริษัท มาสเตอร์ คอม เอ็นจิเนียริ่ง จำกัด
@@ -500,10 +500,11 @@ export async function downloadJobReportPdf(report: JobReport): Promise<string> {
 }
 
 export async function printJobReportViaIframe(
-  report: JobReport
+  report: JobReport,
+  options?: { allowDownloadFallback?: boolean }
 ): Promise<{ printed: boolean; fallbackPdfFilename?: string }> {
   const html = buildJobReportPrintableHtml(report, { forCapture: true });
-  return printA4HtmlViaIframe(html, html, buildJobReportPdfFilename(report));
+  return printA4HtmlViaIframe(html, html, buildJobReportPdfFilename(report), options);
 }
 
 export function downloadJobReportPrintableHtml(report: JobReport): string {

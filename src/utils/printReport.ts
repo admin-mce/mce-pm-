@@ -59,6 +59,13 @@ export function buildPdfFilename(log: Pick<PMLog, 'LogID' | 'MachineID'>): strin
   return `${prefix}${safe}.pdf`;
 }
 
+function buildMceLogoDataUri(width = 58, height = 34, fontSize = 16.5): string {
+  const baselineY = (height / 2 + fontSize * 0.358).toFixed(2);
+  const centerX = (width / 2).toFixed(1);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect x="1.25" y="1.25" width="${width - 2.5}" height="${height - 2.5}" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="2.2"/><text x="${centerX}" y="${baselineY}" fill="#0f172a" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="800" letter-spacing="0.4" text-anchor="middle">MCE</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 function buildSignatureDataUri(paths: string[]): string {
   const pathsMarkup = paths
     .map(
@@ -245,17 +252,6 @@ export function buildMCEPrintableHtml(
       padding: 0 0 8px 0;
       vertical-align: middle;
     }
-    .logo-badge {
-      display: inline-block;
-      border: 2px solid #0f172a;
-      border-radius: 4px;
-      padding: 4px 10px;
-      font-size: 18px;
-      font-weight: 700;
-      color: #0f172a;
-      line-height: 1.1;
-      background: #ffffff;
-    }
     .doc-box {
       border: 1px solid #cbd5e1;
       background: #f8fafc;
@@ -401,13 +397,13 @@ export function buildMCEPrintableHtml(
     <!-- Company Header -->
     <table class="header-table">
       <colgroup>
-        <col style="width:62px;" />
+        <col style="width:68px;" />
         <col />
         <col style="width:175px;" />
       </colgroup>
       <tr>
         <td style="vertical-align:middle;">
-          <span class="logo-badge">MCE</span>
+          <img src="${buildMceLogoDataUri(58, 34, 16.5)}" alt="MCE" width="58" height="34" style="display:block;width:58px;height:34px;" />
         </td>
         <td style="vertical-align:middle;padding-right:10px;">
           <div style="font-size:14px;font-weight:700;color:#0f172a;line-height:1.3;">
@@ -523,7 +519,7 @@ export function buildMCEPrintableHtml(
             <span style="font-size:9.8px;font-weight:700;color:#1e293b;">สรุปผล &amp; การดำเนินการ</span>
             <span style="font-size:8.8px;color:#64748b;margin-left:6px;">(ปกติ ${passCount} · แก้ไข ${fixCount} · N/A ${naCount})</span>
           </div>
-          <div style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:9.5px;font-weight:700;color:${overall.color};background:${overall.bg};border:1px solid ${overall.border};margin-bottom:4px;">
+          <div style="display:block;width:100%;padding:6px 10px 5px;border-radius:4px;font-size:9.8px;font-weight:700;line-height:1.25;text-align:center;color:${overall.color};background:${overall.bg};border:1px solid ${overall.border};margin-bottom:5px;">
             ${escapeHtml(overall.label)}
           </div>
           <div style="white-space:pre-wrap;color:#334155;">${escapeHtml(
@@ -592,10 +588,11 @@ export async function printMCEViaIframe(
   log: PMLog,
   machine: Machine | undefined,
   customer: Customer | undefined,
-  items: PMCheckItemEntry[]
+  items: PMCheckItemEntry[],
+  options?: { allowDownloadFallback?: boolean }
 ): Promise<{ printed: boolean; fallbackPdfFilename?: string }> {
   const captureHtml = buildMCEPrintableHtml(log, machine, customer, items, { forCapture: true });
-  return printA4HtmlViaIframe(captureHtml, captureHtml, buildPdfFilename(log));
+  return printA4HtmlViaIframe(captureHtml, captureHtml, buildPdfFilename(log), options);
 }
 
 export function downloadMCEPrintableHtml(

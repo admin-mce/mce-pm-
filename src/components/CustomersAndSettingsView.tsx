@@ -3,6 +3,7 @@ import {
   Building2,
   Check,
   Copy,
+  Database,
   Edit3,
   ExternalLink,
   FileSpreadsheet,
@@ -23,6 +24,9 @@ import {
   ChecklistTemplateItem,
   ConfirmationRequest,
   Customer,
+  JobReport,
+  Machine,
+  PMLog,
   SpreadsheetMeta,
   TechUser,
   UserAccessContext,
@@ -38,10 +42,18 @@ import {
 import { SheetsBackendStatus } from '../services/auth';
 import { isAdminRole, normalizeTeamCode, PM_TEAMS } from '../utils/access';
 import { parseCustomersFromCSV } from '../utils/csv';
+import {
+  deleteDemoSampleData,
+  DEMO_ID_REGEX,
+  seedSampleTestData,
+} from '../utils/sampleDataSeed';
 
 interface CustomersAndSettingsViewProps {
   meta: SpreadsheetMeta;
   customers: Customer[];
+  machines?: Machine[];
+  logs?: PMLog[];
+  jobReports?: JobReport[];
   checklists: ChecklistTemplateItem[];
   users: TechUser[];
   access: UserAccessContext;
@@ -58,6 +70,9 @@ interface CustomersAndSettingsViewProps {
 export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> = ({
   meta,
   customers,
+  machines = [],
+  logs = [],
+  jobReports = [],
   checklists,
   users,
   access,
@@ -100,6 +115,72 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
   const [uTel, setUTel] = useState('');
   const [uEmail, setUEmail] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
+
+  const demoStats = useMemo(() => {
+    const cus = customers.filter((c) => DEMO_ID_REGEX.test(c.CusID)).length;
+    const mc = machines.filter((m) => DEMO_ID_REGEX.test(m.MachineID)).length;
+    const pm = logs.filter((l) => DEMO_ID_REGEX.test(l.LogID)).length;
+    const job = jobReports.filter((j) => DEMO_ID_REGEX.test(j.ReportID)).length;
+    return { cus, mc, pm, job, total: cus + mc + pm + job };
+  }, [customers, machines, logs, jobReports]);
+
+  const handleSeedDemoData = () => {
+    setSeedNotice(null);
+    onRequestConfirmation({
+      title: 'สร้างข้อมูลตัวอย่างทดสอบระบบ (100 รายการ — ไม่เพิ่ม User)',
+      description:
+        'ระบบจะเพิ่มข้อมูลจำลองครบทุกหน้าจอลงใน Google Sheet เพื่อทดสอบก่อนใช้งานจริง โดยไม่เพิ่มหรือแก้ไขข้อมูลในแท็บ Users',
+      sheetTabSummary: `ไฟล์: ${meta.title}`,
+      details: [
+        { label: 'ลูกค้า (Customers)', value: '20 รายการ (CUS-DEMO-01..20)' },
+        { label: 'เครื่องจักร (Machines)', value: '30 เครื่อง (MC-DEMO-001..030)' },
+        { label: 'บันทึกตรวจ PM (PM_Logs)', value: '35 ใบงาน + รายการตรวจ 32 ข้อ/ใบ' },
+        { label: 'ใบแจ้งซ่อม/Job (Job_Reports)', value: '15 ใบงาน (รวมเคสติดตามผล & เดือนนี้)' },
+        { label: 'แท็บ Users', value: 'ไม่เพิ่ม / ไม่เปลี่ยนแปลงข้อมูลผู้ใช้' },
+      ],
+      confirmLabel: 'สร้างข้อมูลตัวอย่าง 100 รายการ',
+      onConfirm: async () => {
+        const res = await seedSampleTestData(meta, users);
+        const totalAdded =
+          res.addedCustomers + res.addedMachines + res.addedLogs + res.addedJobReports;
+        setSeedNotice(
+          `เพิ่มข้อมูลตัวอย่างเรียบร้อยแล้ว ${totalAdded} รายการ (ลูกค้า +${res.addedCustomers}, เครื่องจักร +${res.addedMachines}, ประวัติ PM +${res.addedLogs}, ใบแจ้งซ่อม/Job +${res.addedJobReports} · ไม่ได้เพิ่มข้อมูล User)`
+        );
+        await onMetaUpdated(res.updatedMeta);
+      },
+    });
+  };
+
+  const handleClearDemoData = () => {
+    setSeedNotice(null);
+    onRequestConfirmation({
+      title: 'ล้างเฉพาะข้อมูลตัวอย่าง (-DEMO-) ออกจาก Google Sheet',
+      description:
+        'ระบบจะลบเฉพาะแถวที่มีรหัสขึ้นต้นด้วย CUS-DEMO-, MC-DEMO-, PM-DEMO-, EMR-DEMO-, JOB-DEMO- เท่านั้น ข้อมูลจริงและแท็บ Users จะไม่ถูกลบ',
+      sheetTabSummary: `พบข้อมูลตัวอย่าง ${demoStats.total} รายการ`,
+      details: [
+        { label: 'ลูกค้าตัวอย่าง', value: `${demoStats.cus} รายการ` },
+        { label: 'เครื่องจักรตัวอย่าง', value: `${demoStats.mc} เครื่อง` },
+        { label: 'ประวัติ PM ตัวอย่าง', value: `${demoStats.pm} ใบงาน` },
+        { label: 'Job Report ตัวอย่าง', value: `${demoStats.job} ใบงาน` },
+      ],
+      confirmLabel: 'ลบเฉพาะข้อมูลตัวอย่าง (-DEMO-)',
+      variant: 'danger',
+      onConfirm: async () => {
+        const res = await deleteDemoSampleData(meta);
+        const totalDeleted =
+          res.deletedCustomers +
+          res.deletedMachines +
+          res.deletedLogs +
+          res.deletedJobReports;
+        setSeedNotice(
+          `ลบข้อมูลตัวอย่างเรียบร้อยแล้ว ${totalDeleted} รายการหลัก (และรายการตรวจย่อย ${res.deletedLogItems} แถว) ข้อมูลจริงและ Users ยังอยู่ครบ`
+        );
+        await onDataUpdated();
+      },
+    });
+  };
 
   const handleCopyShareLink = async () => {
     const shareUrl = `${window.location.origin}/?sheetId=${encodeURIComponent(meta.spreadsheetId)}`;
@@ -1012,6 +1093,55 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
       {/* Sub-tab 3: Google Sheet Settings (Admin Only) */}
       {access.isAdmin && effectiveSubTab === 'database' && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 max-w-2xl space-y-5">
+          {/* 100-Record Sample Data Seeder (No Users Added) */}
+          <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-blue-700 shrink-0" />
+                <h4 className="text-sm font-semibold text-slate-900">
+                  ข้อมูลตัวอย่างสำหรับทดสอบระบบก่อนใช้งานจริง (100 รายการ)
+                </h4>
+              </div>
+              {demoStats.total > 0 && (
+                <span className="text-xs font-mono font-semibold text-blue-700">
+                  มีข้อมูลตัวอย่างอยู่ {demoStats.total} รายการ
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              สร้างข้อมูลจำลองครบทุกโมดูล (ลูกค้า 20 · เครื่องจักร 30 · บันทึก PM 35 พร้อม 32 รายการตรวจ · ใบแจ้งซ่อม/Job 15 รวมงานเดือนนี้และงานติดตามผล)
+              เพื่อทดสอบกราฟ รายงานผู้บริหาร และ PDF A4 —{' '}
+              <strong className="text-slate-900">ไม่เพิ่มข้อมูลในแท็บ Users</strong>
+            </p>
+
+            {seedNotice && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
+                {seedNotice}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={handleSeedDemoData}
+                className="min-h-[42px] px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-2"
+              >
+                <Database className="w-4 h-4" />
+                <span>สร้างข้อมูลตัวอย่าง 100 รายการ (ไม่เพิ่ม User)</span>
+              </button>
+              {demoStats.total > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearDemoData}
+                  className="min-h-[42px] px-4 py-2 text-xs sm:text-sm font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-lg inline-flex items-center gap-2"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>ล้างเฉพาะข้อมูลตัวอย่าง (-DEMO-)</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-semibold text-slate-900">{meta.title}</h3>

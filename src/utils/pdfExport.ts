@@ -125,8 +125,10 @@ export async function downloadPdfFromA4Html(html: string, filename: string): Pro
 export async function printA4HtmlViaIframe(
   printHtml: string,
   captureHtml: string,
-  fallbackFilename: string
+  fallbackFilename: string,
+  options?: { allowDownloadFallback?: boolean }
 ): Promise<{ printed: boolean; fallbackPdfFilename?: string }> {
+  const allowDownloadFallback = options?.allowDownloadFallback !== false;
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.style.position = 'fixed';
@@ -151,8 +153,11 @@ export async function printA4HtmlViaIframe(
     const iframeWin = iframe.contentWindow;
     const iframeDoc = iframe.contentDocument || iframeWin?.document;
     if (!iframeWin || !iframeDoc) {
-      const filename = await downloadPdfFromA4Html(captureHtml, fallbackFilename);
       cleanupIframe();
+      if (!allowDownloadFallback) {
+        return { printed: false };
+      }
+      const filename = await downloadPdfFromA4Html(captureHtml, fallbackFilename);
       return { printed: false, fallbackPdfFilename: filename };
     }
 
@@ -184,11 +189,17 @@ export async function printA4HtmlViaIframe(
       return { printed: true };
     }
 
-    const filename = await downloadPdfFromA4Html(captureHtml, fallbackFilename);
     cleanupIframe();
+    if (!allowDownloadFallback) {
+      return { printed: false };
+    }
+    const filename = await downloadPdfFromA4Html(captureHtml, fallbackFilename);
     return { printed: false, fallbackPdfFilename: filename };
   } catch {
     cleanupIframe();
+    if (!allowDownloadFallback) {
+      return { printed: false };
+    }
     const filename = await downloadPdfFromA4Html(captureHtml, fallbackFilename);
     return { printed: false, fallbackPdfFilename: filename };
   }

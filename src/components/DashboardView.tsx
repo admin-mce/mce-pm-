@@ -6,16 +6,19 @@ import {
   Building2,
   CalendarClock,
   ClipboardCheck,
+  Database,
   FileText,
   FileWarning,
   Plus,
   Search,
   ShieldCheck,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import { Customer, JobReport, Machine, PMLog, TechUser, UserAccessContext } from '../types/pm';
 import {
   doesJobReportBelongToUser,
+  doesJobReportMatchAdminFilter,
   doesLogBelongToUser,
   doesLogMatchAdminFilter,
   doesMachineBelongToUser,
@@ -32,6 +35,7 @@ import {
   isFollowUpJobReport,
 } from '../utils/reportAnalytics';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
+import { SparePartAlertMonitor } from './SparePartAlertMonitor';
 
 interface DashboardViewProps {
   customers: Customer[];
@@ -41,6 +45,12 @@ interface DashboardViewProps {
   users: TechUser[];
   access: UserAccessContext;
   isLoading: boolean;
+  demoStatsCount?: number;
+  focusedAlertMachineQuery?: string;
+  onClearFocusedAlertQuery?: () => void;
+  onRefresh?: () => void;
+  onSeedDemoData?: () => void;
+  onClearDemoData?: () => void;
   onStartPMForMachine: (machineId: string) => void;
   onViewLog: (log: PMLog) => void;
   onViewJobReport: (report: JobReport) => void;
@@ -61,6 +71,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   users,
   access,
   isLoading,
+  demoStatsCount = 0,
+  focusedAlertMachineQuery = '',
+  onClearFocusedAlertQuery,
+  onRefresh,
+  onSeedDemoData,
+  onClearDemoData,
   onStartPMForMachine,
   onViewLog,
   onViewJobReport,
@@ -100,15 +116,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const visibleJobReports = useMemo(() => {
     if (access.isAdmin) {
-      if (!adminTechFilter) return jobReports;
-      return jobReports.filter((r) => {
-        if (r.MachineID && visibleMachineIds.has(r.MachineID)) return true;
-        if (adminTechFilter === '__unassigned__') return !r.Technician.trim();
-        return (
-          r.Technician.trim().toLowerCase() === adminTechFilter.trim().toLowerCase() ||
-          r.Technician.toLowerCase().includes(adminTechFilter.replace('__team__:', '').toLowerCase())
-        );
-      });
+      return jobReports.filter((r) =>
+        doesJobReportMatchAdminFilter(r, adminTechFilter, visibleMachineIds, users)
+      );
     }
     return jobReports.filter((r) =>
       doesJobReportBelongToUser(r, access, visibleMachineIds, users)
@@ -339,6 +349,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Admin Pre-Production Sample Data Quick Bar */}
+      {access.isAdmin && onSeedDemoData && (
+        <section className="p-3.5 sm:px-5 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-700">
+            <Database className="w-4 h-4 text-blue-700 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              {demoStatsCount === 0 ? (
+                <span>
+                  <strong className="text-slate-900">ทดสอบระบบก่อนใช้งานจริง:</strong>{' '}
+                  สร้างข้อมูลตัวอย่าง 100 รายการ (ลูกค้า 20 · เครื่องจักร 30 · ประวัติ PM 35 · งานซ่อม 15 — ไม่เพิ่ม User)
+                </span>
+              ) : (
+                <span>
+                  <strong className="text-slate-900">
+                    มีข้อมูลตัวอย่างทดสอบ (-DEMO-) อยู่ในระบบ {demoStatsCount} รายการ
+                  </strong>{' '}
+                  · สามารถลบเฉพาะข้อมูลตัวอย่างออกได้เมื่อทดสอบเสร็จ (ไม่กระทบข้อมูลจริงและ Users)
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {demoStatsCount === 0 ? (
+              <button
+                type="button"
+                onClick={onSeedDemoData}
+                className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>สร้างข้อมูลตัวอย่าง 100 รายการ</span>
+              </button>
+            ) : (
+              onClearDemoData && (
+                <button
+                  type="button"
+                  onClick={onClearDemoData}
+                  className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>ล้างข้อมูลตัวอย่าง (-DEMO-)</span>
+                </button>
+              )
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Setup guidance if email not mapped yet */}
       {access.isAdmin && !access.hasEmailMapping && (
@@ -698,6 +755,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </section>
       )}
+
+      {/* Spare Part & PM Alert Engine Monitor */}
+      <SparePartAlertMonitor
+        machines={visibleMachines}
+        logs={visibleLogs}
+        customers={customers}
+        focusedMachineQuery={focusedAlertMachineQuery}
+        onClearFocusedQuery={onClearFocusedAlertQuery}
+        onViewLog={onViewLog}
+        onStartPMForMachine={onStartPMForMachine}
+        onRefresh={onRefresh}
+        isRefreshing={isLoading}
+      />
 
       {/* Main 2-column Workspace */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">

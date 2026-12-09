@@ -542,7 +542,11 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
 
   const buildDraftReportFromForm = (): JobReport | null => {
     if (!customerName.trim()) {
-      setFormError('กรุณาระบุชื่อลูกค้า (CUSTOMER) ก่อนดาวน์โหลด PDF หรือสั่งพิมพ์');
+      setFormError(
+        access.isAdmin
+          ? 'กรุณาระบุชื่อลูกค้า (CUSTOMER) ก่อนดาวน์โหลด PDF หรือสั่งพิมพ์'
+          : 'กรุณาระบุชื่อลูกค้า (CUSTOMER) ก่อนสั่งพิมพ์'
+      );
       return null;
     }
     const datePart = (notifyDate || getTodayISO()).replace(/-/g, '');
@@ -583,7 +587,7 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
     target: JobReport | null,
     fromSavedBanner: boolean
   ) => {
-    if (!target || pdfBusyAction) return;
+    if (!access.isAdmin || !target || pdfBusyAction) return;
     setFormError(null);
     setPdfBusyAction('pdf');
     if (fromSavedBanner) setPdfNotice(null);
@@ -611,15 +615,23 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
     setPdfBusyAction('print');
     if (fromSavedBanner) setPdfNotice(null);
     try {
-      const res = await printJobReportViaIframe(target);
-      if (!res.printed && res.fallbackPdfFilename && fromSavedBanner) {
-        setPdfNotice(
-          `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`
-        );
+      const res = await printJobReportViaIframe(target, {
+        allowDownloadFallback: access.isAdmin,
+      });
+      if (!res.printed) {
+        const msg = res.fallbackPdfFilename
+          ? `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`
+          : 'หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง กรุณาเปิดผ่านเบราว์เซอร์ปกติหรือติดต่อแอดมินเพื่อขอไฟล์ PDF';
+        if (fromSavedBanner) setPdfNotice(msg);
+        else if (!access.isAdmin) setFormError(msg);
       }
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน';
+        err instanceof Error
+          ? err.message
+          : access.isAdmin
+          ? 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน'
+          : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองเปิดผ่านเบราว์เซอร์ปกติ';
       if (fromSavedBanner) setPdfNotice(msg);
       else setFormError(msg);
     } finally {
@@ -726,19 +738,21 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
               บันทึกใบงาน <strong className="font-mono">{savedReport.ReportID}</strong> ({savedReport.CustomerName}) ลง Google Sheet เรียบร้อยแล้ว
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleDownloadPdfForReport(savedReport, true)}
-                disabled={pdfBusyAction !== null}
-                className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                {pdfBusyAction === 'pdf' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>ดาวน์โหลด PDF (A4)</span>
-              </button>
+              {access.isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPdfForReport(savedReport, true)}
+                  disabled={pdfBusyAction !== null}
+                  className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  {pdfBusyAction === 'pdf' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>ดาวน์โหลด PDF (A4)</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handlePrintForReport(savedReport, true)}
@@ -1408,19 +1422,21 @@ export const JobReportView: React.FC<JobReportViewProps> = ({
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-200">
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleDownloadPdfForReport(buildDraftReportFromForm(), false)}
-                  disabled={pdfBusyAction !== null}
-                  className="flex-1 sm:flex-none min-h-[46px] px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg inline-flex items-center justify-center gap-2 whitespace-nowrap"
-                >
-                  {pdfBusyAction === 'pdf' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Download className="w-4 h-4" />
-                  )}
-                  <span>ดาวน์โหลด PDF (A4)</span>
-                </button>
+                {access.isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadPdfForReport(buildDraftReportFromForm(), false)}
+                    disabled={pdfBusyAction !== null}
+                    className="flex-1 sm:flex-none min-h-[46px] px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                  >
+                    {pdfBusyAction === 'pdf' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    <span>ดาวน์โหลด PDF (A4)</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handlePrintForReport(buildDraftReportFromForm(), false)}

@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertOctagon,
+  AlertTriangle,
   Check,
+  CheckCircle2,
   ClipboardCheck,
   Download,
   Loader2,
@@ -9,6 +12,7 @@ import {
   Phone,
   Printer,
   Search,
+  ThermometerSun,
   Wrench,
   X,
 } from 'lucide-react';
@@ -48,7 +52,11 @@ import {
 import { formatSignatureSummaryText } from '../utils/signature';
 import { addDaysISO, formatThaiDate, getTodayISO } from '../utils/date';
 import { downloadMCEPdf, printMCEViaIframe } from '../utils/printReport';
-import { PMLog } from '../types/pm';
+import {
+  evaluateSingleMachineAlert,
+  MachineAlertSummary,
+} from '../utils/sparePartAlertEngine';
+import { MachineStatus, PMLog } from '../types/pm';
 import { SignaturePad } from './SignaturePad';
 
 interface PMFormViewProps {
@@ -64,7 +72,10 @@ interface PMFormViewProps {
   allLogs?: PMLog[];
   onCancelEdit?: () => void;
   onRequestConfirmation: (req: ConfirmationRequest) => void;
-  onSavedSuccess: (updatedMeta?: SpreadsheetMeta) => Promise<void>;
+  onSavedSuccess: (
+    updatedMeta?: SpreadsheetMeta,
+    savedRecord?: { log: PMLog; machine: Machine }
+  ) => Promise<void>;
 }
 
 interface ResolvedChecklistRow {
@@ -123,6 +134,8 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     customer?: Customer;
     items: PMCheckItemEntry[];
   } | null>(null);
+  const [lastSavedAlertSummary, setLastSavedAlertSummary] =
+    useState<MachineAlertSummary | null>(null);
   const [pdfBusyAction, setPdfBusyAction] = useState<'pdf' | 'print' | null>(null);
   const [postSaveNotice, setPostSaveNotice] = useState<string | null>(null);
 
@@ -630,18 +643,43 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               checkEntries
             );
 
+        const syncedStatus: MachineStatus =
+          finalizedOverallResult === 'STOP_USE'
+            ? 'Breakdown'
+            : finalizedOverallResult === 'FIX_REQUIRED'
+            ? 'Attention'
+            : 'Normal';
+
+        const syncedMachine: Machine = hasNewerLogForMachine
+          ? machineWithUpdatedTeam
+          : {
+              ...machineWithUpdatedTeam,
+              LastPMDate: pmDate,
+              NextPMDate: nextPMDate,
+              Status: syncedStatus,
+            };
+
+        const savedLog: PMLog = {
+          rowNumber: editingLog?.rowNumber ?? 0,
+          ...logPayload,
+        };
+
         const savedSnapshot = {
-          log: {
-            rowNumber: editingLog?.rowNumber ?? 0,
-            ...logPayload,
-          },
-          machine: machineWithUpdatedTeam,
+          log: savedLog,
+          machine: syncedMachine,
           customer: selectedCustomer,
           items: checkEntries.map((item) => ({ ...item })),
         };
 
-        await onSavedSuccess(updatedMeta);
+        const alertSummary = evaluateSingleMachineAlert(
+          syncedMachine,
+          savedLog,
+          selectedCustomer
+        );
+
+        await onSavedSuccess(updatedMeta, { log: savedLog, machine: syncedMachine });
         setLastSavedSnapshot(savedSnapshot);
+        setLastSavedAlertSummary(alertSummary);
         setPostSaveNotice(null);
         setSavedBanner(
           isEdit
@@ -696,7 +734,11 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
 
   const buildDraftSnapshotFromForm = () => {
     if (!selectedMachine) {
-      setFormError('กรุณาเลือกเครื่องจักรก่อนดาวน์โหลด PDF หรือสั่งพิมพ์');
+      setFormError(
+        access.isAdmin
+          ? 'กรุณาเลือกเครื่องจักรก่อนดาวน์โหลด PDF หรือสั่งพิมพ์'
+          : 'กรุณาเลือกเครื่องจักรก่อนสั่งพิมพ์'
+      );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return null;
     }
@@ -753,7 +795,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     } | null,
     isFromSavedBanner: boolean
   ) => {
-    if (!snapshot || pdfBusyAction) return;
+    if (!access.isAdmin || !snapshot || pdfBusyAction) return;
     setFormError(null);
     setPdfBusyAction('pdf');
     if (isFromSavedBanner) setPostSaveNotice(null);
@@ -795,15 +837,23 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
         snapshot.log,
         snapshot.machine,
         snapshot.customer,
-        snapshot.items
+        snapshot.items,
+        { allowDownloadFallback: access.isAdmin }
       );
-      if (!res.printed && res.fallbackPdfFilename) {
-        const msg = `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`;
+      if (!res.printed) {
+        const msg = res.fallbackPdfFilename
+          ? `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`
+          : 'หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง กรุณาเปิดผ่านเบราว์เซอร์ปกติหรือติดต่อแอดมินเพื่อขอไฟล์ PDF';
         if (isFromSavedBanner) setPostSaveNotice(msg);
+        else if (!access.isAdmin) setFormError(msg);
       }
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน';
+        err instanceof Error
+          ? err.message
+          : access.isAdmin
+          ? 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน'
+          : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองเปิดผ่านเบราว์เซอร์ปกติ';
       if (isFromSavedBanner) setPostSaveNotice(msg);
       else setFormError(msg);
     } finally {
@@ -848,7 +898,9 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
                     {lastSavedSnapshot.machine?.Model ||
                       lastSavedSnapshot.machine?.MachineName ||
                       lastSavedSnapshot.log.MachineID}{' '}
-                    · สามารถดาวน์โหลด PDF หรือสั่งพิมพ์ขนาด A4 ได้ทันที
+                    {access.isAdmin
+                      ? '· สามารถดาวน์โหลด PDF หรือสั่งพิมพ์ขนาด A4 ได้ทันที'
+                      : '· สามารถสั่งพิมพ์ขนาด A4 ได้ทันที'}
                   </div>
                 )}
               </div>
@@ -858,6 +910,7 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
               onClick={() => {
                 setSavedBanner(null);
                 setLastSavedSnapshot(null);
+                setLastSavedAlertSummary(null);
                 setPostSaveNotice(null);
               }}
               aria-label="ปิดข้อความ"
@@ -867,21 +920,100 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
             </button>
           </div>
 
+          {lastSavedAlertSummary && (
+            <div className="p-3.5 rounded-lg bg-white border border-emerald-200 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900">
+                  ผลวิเคราะห์สถานะอะไหล่ & การแจ้งเตือนหลังบันทึก:
+                </span>
+                <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                  {lastSavedAlertSummary.counts.overdue > 0 && (
+                    <span className="font-semibold text-red-700">
+                      Overdue {lastSavedAlertSummary.counts.overdue}
+                    </span>
+                  )}
+                  {lastSavedAlertSummary.counts.envAlert > 0 && (
+                    <span className="font-semibold text-orange-700">
+                      สภาพแวดล้อม {lastSavedAlertSummary.counts.envAlert}
+                    </span>
+                  )}
+                  {lastSavedAlertSummary.counts.warning > 0 && (
+                    <span className="font-semibold text-amber-700">
+                      Warning {lastSavedAlertSummary.counts.warning}
+                    </span>
+                  )}
+                  {lastSavedAlertSummary.highestSeverity === 'NORMAL' && (
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>ทุกรายการอยู่ในเกณฑ์ปกติ (NORMAL)</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {lastSavedAlertSummary.items.some((i) => i.severity !== 'NORMAL') && (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+                  {lastSavedAlertSummary.items
+                    .filter((i) => i.severity !== 'NORMAL')
+                    .map((item) => (
+                      <div
+                        key={item.id}
+                        className={`px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 ${
+                          item.severity === 'OVERDUE'
+                            ? 'bg-red-50/70'
+                            : item.severity === 'ENV_ALERT'
+                            ? 'bg-orange-50/70'
+                            : 'bg-amber-50/70'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          {item.severity === 'OVERDUE' ? (
+                            <AlertOctagon className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+                          ) : item.severity === 'ENV_ALERT' ? (
+                            <ThermometerSun className="w-3.5 h-3.5 text-orange-600 shrink-0 mt-0.5" />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0">
+                            <span className="font-semibold text-slate-900">{item.partName}:</span>{' '}
+                            <span className="text-slate-700">{item.alertReason}</span>
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 border rounded shrink-0 self-start sm:self-center ${
+                            item.severity === 'OVERDUE'
+                              ? 'bg-red-100 text-red-800 border-red-200'
+                              : item.severity === 'ENV_ALERT'
+                              ? 'bg-orange-100 text-orange-800 border-orange-200'
+                              : 'bg-amber-100 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          {item.severity}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {lastSavedSnapshot && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleDownloadPdfForSnapshot(lastSavedSnapshot, true)}
-                disabled={pdfBusyAction !== null}
-                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                {pdfBusyAction === 'pdf' ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )}
-                <span>ดาวน์โหลด PDF (A4)</span>
-              </button>
+              {access.isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPdfForSnapshot(lastSavedSnapshot, true)}
+                  disabled={pdfBusyAction !== null}
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100/70 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  {pdfBusyAction === 'pdf' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>ดาวน์โหลด PDF (A4)</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1574,19 +1706,21 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
 
         <div className="pt-2 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5">
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => handleDownloadPdfForSnapshot(buildDraftSnapshotFromForm(), false)}
-              disabled={pdfBusyAction !== null}
-              className="flex-1 sm:flex-none min-h-[48px] px-4 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-            >
-              {pdfBusyAction === 'pdf' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
-              <span>ดาวน์โหลด PDF (A4)</span>
-            </button>
+            {access.isAdmin && (
+              <button
+                type="button"
+                onClick={() => handleDownloadPdfForSnapshot(buildDraftSnapshotFromForm(), false)}
+                disabled={pdfBusyAction !== null}
+                className="flex-1 sm:flex-none min-h-[48px] px-4 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              >
+                {pdfBusyAction === 'pdf' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>ดาวน์โหลด PDF (A4)</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handlePrintForSnapshot(buildDraftSnapshotFromForm(), false)}

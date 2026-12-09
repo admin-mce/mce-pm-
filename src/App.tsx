@@ -49,12 +49,22 @@ import { ConfirmSheetActionModal } from './components/ConfirmSheetActionModal';
 import { PMLogDetailModal } from './components/PMLogDetailModal';
 import { JobReportDetailModal } from './components/JobReportDetailModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { AlertNotificationBell } from './components/AlertNotificationBell';
 import {
   doesJobReportBelongToUser,
   doesLogBelongToUser,
   doesMachineBelongToUser,
   resolveUserAccess,
 } from './utils/access';
+import {
+  deleteDemoSampleData,
+  DEMO_ID_REGEX,
+  seedSampleTestData,
+} from './utils/sampleDataSeed';
+import {
+  evaluateSparePartAlerts,
+  SparePartAlertItem,
+} from './utils/sparePartAlertEngine';
 
 type AppTab = 'dashboard' | 'reports' | 'pm-form' | 'job-report' | 'machines' | 'customers';
 
@@ -99,6 +109,7 @@ export default function App() {
   } | null>(null);
   const [confirmationRequest, setConfirmationRequest] =
     useState<ConfirmationRequest | null>(null);
+  const [focusedAlertMachineQuery, setFocusedAlertMachineQuery] = useState<string>('');
 
   const [dualStorageStatus, setDualStorageStatus] = useState<{
     hasWideLogColumns: boolean;
@@ -118,6 +129,17 @@ export default function App() {
       ),
     [machines, userAccess, users]
   );
+
+  const bellAlertReport = useMemo(() => {
+    const scopedMachines = userAccess.isAdmin
+      ? machines
+      : machines.filter((m) => doesMachineBelongToUser(m, userAccess, users));
+    const scopedMachineIds = new Set(scopedMachines.map((m) => m.MachineID));
+    const scopedLogs = userAccess.isAdmin
+      ? logs
+      : logs.filter((l) => doesLogBelongToUser(l, userAccess, scopedMachineIds, users));
+    return evaluateSparePartAlerts(scopedMachines, scopedLogs, customers);
+  }, [machines, logs, customers, userAccess, users]);
 
   const needsDualUpgrade = Boolean(
     dualStorageStatus &&
@@ -371,6 +393,59 @@ export default function App() {
     });
   };
 
+  const demoCounts = useMemo(() => {
+    const cus = customers.filter((c) => DEMO_ID_REGEX.test(c.CusID)).length;
+    const mc = machines.filter((m) => DEMO_ID_REGEX.test(m.MachineID)).length;
+    const pm = logs.filter((l) => DEMO_ID_REGEX.test(l.LogID)).length;
+    const job = jobReports.filter((j) => DEMO_ID_REGEX.test(j.ReportID)).length;
+    return { cus, mc, pm, job, total: cus + mc + pm + job };
+  }, [customers, machines, logs, jobReports]);
+
+  const handleSeedDemoData = () => {
+    if (!spreadsheetMeta) return;
+    setConfirmationRequest({
+      title: 'สร้างข้อมูลตัวอย่างทดสอบระบบ (100 รายการ — ไม่เพิ่ม User)',
+      description:
+        'ระบบจะเพิ่มข้อมูลจำลองครบทุกหน้าจอลงใน Google Sheet เพื่อทดสอบก่อนใช้งานจริง โดยไม่เพิ่มหรือแก้ไขข้อมูลในแท็บ Users',
+      sheetTabSummary: `ไฟล์: ${spreadsheetMeta.title}`,
+      details: [
+        { label: 'ลูกค้า (Customers)', value: '20 รายการ (CUS-DEMO-01..20)' },
+        { label: 'เครื่องจักร (Machines)', value: '30 เครื่อง (MC-DEMO-001..030)' },
+        { label: 'บันทึกตรวจ PM (PM_Logs)', value: '35 ใบงาน + รายการตรวจ 32 ข้อ/ใบ' },
+        { label: 'ใบแจ้งซ่อม/Job (Job_Reports)', value: '15 ใบงาน (รวมเคสติดตามผล & เดือนนี้)' },
+        { label: 'แท็บ Users', value: 'ไม่เพิ่ม / ไม่เปลี่ยนแปลงข้อมูลผู้ใช้' },
+      ],
+      confirmLabel: 'สร้างข้อมูลตัวอย่าง 100 รายการ',
+      onConfirm: async () => {
+        const res = await seedSampleTestData(spreadsheetMeta, users);
+        setSpreadsheetMeta(res.updatedMeta);
+        await refreshAllData(res.updatedMeta);
+      },
+    });
+  };
+
+  const handleClearDemoData = () => {
+    if (!spreadsheetMeta) return;
+    setConfirmationRequest({
+      title: 'ล้างเฉพาะข้อมูลตัวอย่าง (-DEMO-) ออกจาก Google Sheet',
+      description:
+        'ระบบจะลบเฉพาะแถวที่มีรหัสขึ้นต้นด้วย CUS-DEMO-, MC-DEMO-, PM-DEMO-, EMR-DEMO-, JOB-DEMO- เท่านั้น ข้อมูลจริงและแท็บ Users จะไม่ถูกลบ',
+      sheetTabSummary: `พบข้อมูลตัวอย่าง ${demoCounts.total} รายการ`,
+      details: [
+        { label: 'ลูกค้าตัวอย่าง', value: `${demoCounts.cus} รายการ` },
+        { label: 'เครื่องจักรตัวอย่าง', value: `${demoCounts.mc} เครื่อง` },
+        { label: 'ประวัติ PM ตัวอย่าง', value: `${demoCounts.pm} ใบงาน` },
+        { label: 'Job Report ตัวอย่าง', value: `${demoCounts.job} ใบงาน` },
+      ],
+      confirmLabel: 'ลบเฉพาะข้อมูลตัวอย่าง (-DEMO-)',
+      variant: 'danger',
+      onConfirm: async () => {
+        await deleteDemoSampleData(spreadsheetMeta);
+        await refreshAllData(spreadsheetMeta);
+      },
+    });
+  };
+
   // Show loading shell briefly until Firebase checks initial state
   if (!authReady) {
     return (
@@ -613,6 +688,20 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <AlertNotificationBell
+              report={bellAlertReport}
+              isRefreshing={isLoadingData}
+              onRefresh={handleRefreshClick}
+              onSelectAlert={(alert: SparePartAlertItem) => {
+                setFocusedAlertMachineQuery(alert.serialNo || alert.machineId);
+                setActiveTab('dashboard');
+                window.setTimeout(() => {
+                  document
+                    .getElementById('spare-part-alert-monitor')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 80);
+              }}
+            />
             <PWAInstallButton />
             <button
               type="button"
@@ -696,6 +785,12 @@ export default function App() {
               users={users}
               access={userAccess}
               isLoading={isLoadingData}
+              demoStatsCount={demoCounts.total}
+              focusedAlertMachineQuery={focusedAlertMachineQuery}
+              onClearFocusedAlertQuery={() => setFocusedAlertMachineQuery('')}
+              onRefresh={handleRefreshClick}
+              onSeedDemoData={handleSeedDemoData}
+              onClearDemoData={handleClearDemoData}
               onStartPMForMachine={handleStartPMForMachine}
               onViewLog={setSelectedLog}
               onViewJobReport={setSelectedJobReport}
@@ -738,7 +833,23 @@ export default function App() {
               allLogs={logs}
               onCancelEdit={() => setEditingLog(null)}
               onRequestConfirmation={setConfirmationRequest}
-              onSavedSuccess={async (updatedMeta) => {
+              onSavedSuccess={async (updatedMeta, savedRecord) => {
+                if (savedRecord) {
+                  setLogs((prev) => {
+                    const exists = prev.some((l) => l.LogID === savedRecord.log.LogID);
+                    if (exists) {
+                      return prev.map((l) =>
+                        l.LogID === savedRecord.log.LogID ? savedRecord.log : l
+                      );
+                    }
+                    return [savedRecord.log, ...prev];
+                  });
+                  setMachines((prev) =>
+                    prev.map((m) =>
+                      m.MachineID === savedRecord.machine.MachineID ? savedRecord.machine : m
+                    )
+                  );
+                }
                 const targetMeta = updatedMeta ?? spreadsheetMeta;
                 if (updatedMeta && updatedMeta !== spreadsheetMeta) {
                   setSpreadsheetMeta(updatedMeta);
@@ -807,6 +918,9 @@ export default function App() {
             <CustomersAndSettingsView
               meta={spreadsheetMeta}
               customers={customers}
+              machines={machines}
+              logs={logs}
+              jobReports={jobReports}
               checklists={checklists}
               users={users}
               access={userAccess}
@@ -879,6 +993,7 @@ export default function App() {
         machine={selectedLogMachine}
         customer={selectedLogCustomer}
         canEdit={canEditSelectedLog}
+        canDownload={userAccess.isAdmin}
         onEdit={(logToEdit) => {
           setSelectedLog(null);
           setEditingLog(logToEdit);
@@ -891,6 +1006,7 @@ export default function App() {
       <JobReportDetailModal
         report={selectedJobReport}
         canEdit={canEditSelectedJobReport}
+        canDownload={userAccess.isAdmin}
         onCreateFollowUp={(reportToFollowUp) => {
           setSelectedJobReport(null);
           setPreselectedJobMachineId(null);

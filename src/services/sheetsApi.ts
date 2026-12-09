@@ -656,6 +656,13 @@ export async function initializeMissingPMTabs(meta: SpreadsheetMeta): Promise<Sp
       rows: [USERS_HEADERS, ...INITIAL_USERS_SEED],
     });
   }
+  if (!existingTitles.has(meta.tabs.jobReports)) {
+    missingTabs.push({
+      title: meta.tabs.jobReports,
+      rows: [JOB_REPORT_HEADERS],
+      columnCount: 30,
+    });
+  }
 
   if (missingTabs.length === 0) {
     return meta;
@@ -808,7 +815,7 @@ export async function loadAllPMData(meta: SpreadsheetMeta): Promise<LoadedPMData
     const tabTitle = meta.tabs[key];
     if (existingSet.has(tabTitle)) {
       const endCol = key === 'logs' ? 'BZ' : key === 'jobReports' ? 'AD' : 'Z';
-      rangesToFetch.push({ key, range: `${escapeSheetName(tabTitle)}!A1:${endCol}2000` });
+      rangesToFetch.push({ key, range: `${escapeSheetName(tabTitle)}!A1:${endCol}` });
     }
   });
 
@@ -1059,14 +1066,31 @@ export async function appendRows(
   tabName: string,
   rows: string[][]
 ): Promise<void> {
+  if (rows.length === 0) return;
+  const CHUNK_SIZE = 400;
   const range = encodeURIComponent(`${escapeSheetName(tabName)}!A1`);
-  await authorizedFetch(
-    `${SHEETS_API_BASE}/${spreadsheetId}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ values: rows }),
-    }
+  for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+    const chunk = rows.slice(i, i + CHUNK_SIZE);
+    await authorizedFetch(
+      `${SHEETS_API_BASE}/${spreadsheetId}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ values: chunk }),
+      }
+    );
+  }
+}
+
+export async function readTabColumnA(
+  spreadsheetId: string,
+  tabName: string
+): Promise<string[]> {
+  const res = await authorizedFetch(
+    `${SHEETS_API_BASE}/${spreadsheetId}/values/${encodeURIComponent(
+      `${escapeSheetName(tabName)}!A1:A`
+    )}`
   );
+  return ((res.values as string[][] | undefined) ?? []).map((r) => (r[0] ?? '').trim());
 }
 
 export async function updateRow(
@@ -1093,23 +1117,50 @@ export async function deleteSheetRow(
   sheetId: number,
   rowNumber: number
 ): Promise<void> {
-  await authorizedFetch(`${SHEETS_API_BASE}/${spreadsheetId}:batchUpdate`, {
-    method: 'POST',
-    body: JSON.stringify({
-      requests: [
-        {
+  await deleteSheetRows(spreadsheetId, sheetId, [rowNumber]);
+}
+
+export async function deleteSheetRows(
+  spreadsheetId: string,
+  sheetId: number,
+  rowNumbers: number[]
+): Promise<void> {
+  const sortedDesc = Array.from(new Set(rowNumbers))
+    .filter((n) => n >= 2)
+    .sort((a, b) => b - a);
+  if (sortedDesc.length === 0) return;
+
+  // Group contiguous descending row numbers into range deletions to minimize API requests
+  const ranges: Array<{ startIndex: number; endIndex: number }> = [];
+  for (const rowNum of sortedDesc) {
+    const idx = rowNum - 1;
+    const prev = ranges[ranges.length - 1];
+    if (prev && prev.startIndex === idx + 1) {
+      prev.startIndex = idx;
+    } else {
+      ranges.push({ startIndex: idx, endIndex: idx + 1 });
+    }
+  }
+
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < ranges.length; i += CHUNK_SIZE) {
+    const chunk = ranges.slice(i, i + CHUNK_SIZE);
+    await authorizedFetch(`${SHEETS_API_BASE}/${spreadsheetId}:batchUpdate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: chunk.map((r) => ({
           deleteDimension: {
             range: {
               sheetId,
               dimension: 'ROWS',
-              startIndex: rowNumber - 1,
-              endIndex: rowNumber,
+              startIndex: r.startIndex,
+              endIndex: r.endIndex,
             },
           },
-        },
-      ],
-    }),
-  });
+        })),
+      }),
+    });
+  }
 }
 
 export async function saveTechUser(
@@ -1432,7 +1483,7 @@ export async function updatePMLogAndSyncMachine(
   const itemRows = buildLogItemRows(log, machine, customer, resolvedEntries);
   const itemIdsRes = await authorizedFetch(
     `${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values/${encodeURIComponent(
-      `${escapeSheetName(activeMeta.tabs.logItems)}!A1:A5000`
+      `${escapeSheetName(activeMeta.tabs.logItems)}!A1:A`
     )}`
   );
   const idRows: string[][] = itemIdsRes.values ?? [];
@@ -1524,7 +1575,7 @@ export async function upgradePMLogsToDualFormat(
 
   const itemIdsRes = await authorizedFetch(
     `${SHEETS_API_BASE}/${activeMeta.spreadsheetId}/values/${encodeURIComponent(
-      `${escapeSheetName(activeMeta.tabs.logItems)}!A1:A5000`
+      `${escapeSheetName(activeMeta.tabs.logItems)}!A1:A`
     )}`
   );
   const existingItemLogIds = new Set(

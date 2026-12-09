@@ -119,7 +119,7 @@ export const MCE_CHECKLIST_SPECS: MCEChecklistSpec[] = [
     passLabel: 'Tension',
     altLabel: 'Changed',
     hasChoiceButtons: true,
-    fields: [{ key: 'hrsRemaining', label: 'ชั่วโมงคงเหลือ / เปลี่ยน', unit: 'hrs.' }],
+    fields: [{ key: 'hrsRemaining', label: 'ชั่วโมงคงเหลือ', unit: 'hrs.' }],
   },
   {
     order: 9,

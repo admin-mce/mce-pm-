@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Customer, JobReport, Machine, PMLog, TechUser } from '../types/pm';
 import {
+  doesJobReportMatchAdminFilter,
   doesLogMatchAdminFilter,
   doesMachineMatchAdminFilter,
   formatAssignedTargetLabel,
@@ -34,6 +35,7 @@ import {
   MachineTelemetryPoint,
 } from '../utils/reportAnalytics';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
+import { ConsumablesAnalysisPanel } from './ConsumablesAnalysisPanel';
 
 type ReportSubTab = 'monthly' | 'defects' | 'jobs' | 'telemetry' | 'forecast' | 'customer';
 
@@ -269,16 +271,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         const d = r.ServiceDate || r.NotifyDate || '';
         if (!d.startsWith(yearFilter)) return false;
       }
-      if (!teamFilter) return true;
-      if (r.MachineID && filteredMachineIds.has(r.MachineID)) return true;
-      if (teamFilter === '__unassigned__') return !r.Technician.trim();
-      const target = teamFilter.replace('__team__:', '').trim().toLowerCase();
-      return (
-        r.Technician.trim().toLowerCase() === target ||
-        r.Technician.toLowerCase().includes(target)
-      );
+      return doesJobReportMatchAdminFilter(r, teamFilter, filteredMachineIds, users);
     });
-  }, [jobReports, yearFilter, teamFilter, filteredMachineIds]);
+  }, [jobReports, yearFilter, teamFilter, filteredMachineIds, users]);
 
   const jobStats = useMemo(() => {
     const primaryReports = filteredJobReports.filter((r) => !isFollowUpJobReport(r));
@@ -1258,6 +1253,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
           ) : (
             <>
+              <ConsumablesAnalysisPanel
+                machineId={effectiveMachineId}
+                logs={logs}
+                onViewLog={onViewLog}
+              />
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <SVGLineChart
                   title="ชั่วโมงเดินเครื่องสะสม (Total Hrs & Load Hrs)"

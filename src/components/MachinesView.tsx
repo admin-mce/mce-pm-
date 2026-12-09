@@ -31,6 +31,7 @@ import {
 } from '../utils/access';
 import { addDaysISO, diffDaysFromToday, formatThaiDate, getTodayISO } from '../utils/date';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
+import { ConsumablesAnalysisPanel } from './ConsumablesAnalysisPanel';
 
 interface MachinesViewProps {
   meta: SpreadsheetMeta;
@@ -74,7 +75,7 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
   const [editingMachine, setEditingMachine] = useState<Machine | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [historyMachine, setHistoryMachine] = useState<Machine | null>(null);
-  const [historyTab, setHistoryTab] = useState<'all' | 'job' | 'pm'>('all');
+  const [historyTab, setHistoryTab] = useState<'all' | 'job' | 'pm' | 'consumables'>('all');
 
   // Form states for Add/Edit Machine
   const [fMachineID, setFMachineID] = useState('');
@@ -941,12 +942,13 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
             </div>
 
             <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
                 {(
                   [
                     { id: 'all', label: `ทั้งหมด (${machineJobReports.length + machineLogs.length})` },
                     { id: 'job', label: `ใบแจ้งซ่อม & สถานะ (${machineJobReports.length})` },
                     { id: 'pm', label: `ตรวจ PM (${machineLogs.length})` },
+                    { id: 'consumables', label: 'วิเคราะห์อะไหล่ (13,14,15,17)' },
                   ] as const
                 ).map((t) => (
                   <button
@@ -981,7 +983,17 @@ export const MachinesView: React.FC<MachinesViewProps> = ({
             </div>
 
             <div className="overflow-y-auto divide-y divide-slate-200">
-              {combinedMachineHistory.length === 0 ? (
+              {historyTab === 'consumables' ? (
+                <ConsumablesAnalysisPanel
+                  machineId={historyMachine.MachineID}
+                  logs={logs}
+                  onViewLog={(log) => {
+                    setHistoryMachine(null);
+                    onViewLog(log);
+                  }}
+                  compact
+                />
+              ) : combinedMachineHistory.length === 0 ? (
                 <div className="p-8 text-center text-sm text-slate-500">
                   ยังไม่มีประวัติการตรวจเช็กหรือใบแจ้งซ่อมสำหรับเครื่องจักรนี้
                 </div>

@@ -13,6 +13,7 @@ import { MachineStatusText } from './StatusIndicator';
 interface JobReportDetailModalProps {
   report: JobReport | null;
   canEdit?: boolean;
+  canDownload?: boolean;
   onEdit?: (report: JobReport) => void;
   onCreateFollowUp?: (report: JobReport) => void;
   onClose: () => void;
@@ -21,6 +22,7 @@ interface JobReportDetailModalProps {
 export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
   report,
   canEdit = false,
+  canDownload = false,
   onEdit,
   onCreateFollowUp,
   onClose,
@@ -41,7 +43,7 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
   const isInContract = report.ContractStatus === 'IN_CONTRACT';
 
   const handleDownloadPdf = async () => {
-    if (busyAction) return;
+    if (!canDownload || busyAction) return;
     setBusyAction('pdf');
     setPrintNotice(null);
     try {
@@ -61,15 +63,27 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
     setBusyAction('print');
     setPrintNotice(null);
     try {
-      const res = await printJobReportViaIframe(report);
-      if (!res.printed && res.fallbackPdfFilename) {
-        setPrintNotice(
-          `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`
-        );
+      const res = await printJobReportViaIframe(report, {
+        allowDownloadFallback: canDownload,
+      });
+      if (!res.printed) {
+        if (res.fallbackPdfFilename) {
+          setPrintNotice(
+            `หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง ระบบจึงดาวน์โหลดไฟล์ PDF ขนาด A4 (${res.fallbackPdfFilename}) ให้แทน`
+          );
+        } else {
+          setPrintNotice(
+            'หน้าต่างนี้บล็อกการสั่งพิมพ์โดยตรง กรุณาเปิดผ่านเบราว์เซอร์ปกติหรือติดต่อแอดมินเพื่อขอไฟล์ PDF'
+          );
+        }
       }
     } catch (err) {
       setPrintNotice(
-        err instanceof Error ? err.message : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน'
+        err instanceof Error
+          ? err.message
+          : canDownload
+          ? 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองดาวน์โหลด PDF แทน'
+          : 'ไม่สามารถสั่งพิมพ์เอกสารได้ กรุณาลองเปิดผ่านเบราว์เซอร์ปกติ'
       );
     } finally {
       setBusyAction(null);
@@ -114,19 +128,21 @@ export const JobReportDetailModal: React.FC<JobReportDetailModalProps> = ({
                 <span>แก้ไขใบงาน</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={busyAction !== null}
-              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              {busyAction === 'pdf' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
-              <span>ดาวน์โหลด PDF (A4)</span>
-            </button>
+            {canDownload && (
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={busyAction !== null}
+                className="min-h-[40px] px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {busyAction === 'pdf' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>ดาวน์โหลด PDF (A4)</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handlePrintClick}

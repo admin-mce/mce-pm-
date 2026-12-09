@@ -306,3 +306,44 @@ export function doesLogMatchAdminFilter(
 
   return false;
 }
+
+export function doesJobReportMatchAdminFilter(
+  report: JobReport,
+  filterValue: string,
+  filteredMachineIds: Set<string>,
+  users: TechUser[]
+): boolean {
+  if (!filterValue) return true;
+  if (report.MachineID && filteredMachineIds.has(report.MachineID)) return true;
+
+  const techRaw = (report.Technician ?? '').trim();
+  if (filterValue === '__unassigned__') {
+    return techRaw.length === 0;
+  }
+  if (!techRaw) return false;
+
+  if (filterValue.startsWith('__team__:')) {
+    const targetTeam = normalizeTeamCode(filterValue.slice('__team__:'.length));
+    if (!targetTeam) return false;
+    if (extractAssignedTeamCode(techRaw) === targetTeam) return true;
+    const members = getTeamMemberIdentifiers(targetTeam, users);
+    return members.has(techRaw.toLowerCase());
+  }
+
+  const filterLower = filterValue.trim().toLowerCase();
+  if (techRaw.toLowerCase() === filterLower) return true;
+
+  const selectedUser = users.find(
+    (u) =>
+      u.users.trim().toLowerCase() === filterLower ||
+      (u.Email && u.Email.trim().toLowerCase() === filterLower)
+  );
+  const userTeam = normalizeTeamCode(selectedUser?.Team);
+  if (userTeam) {
+    if (extractAssignedTeamCode(techRaw) === userTeam) return true;
+    const members = getTeamMemberIdentifiers(userTeam, users);
+    if (members.has(techRaw.toLowerCase())) return true;
+  }
+
+  return false;
+}

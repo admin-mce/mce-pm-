@@ -246,7 +246,11 @@ export function parseCheckItemsField(raw: string | undefined | null): PMCheckIte
         const cleanSeg = seg.trim();
         for (const field of spec.fields) {
           const candidateLabels =
-            field.key === 'hrs' ? [field.label, 'ชั่วโมง'] : [field.label];
+            field.key === 'hrs'
+              ? [field.label, 'ชั่วโมง']
+              : field.key === 'hrsRemaining'
+              ? [field.label, 'ชั่วโมงคงเหลือ / เปลี่ยน']
+              : [field.label];
           const matchedPrefix = candidateLabels
             .map((lbl) => `${lbl}: `)
             .find((prefix) => cleanSeg.startsWith(prefix));
