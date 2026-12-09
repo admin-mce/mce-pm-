@@ -35,7 +35,6 @@ import {
   MachineTelemetryPoint,
 } from '../utils/reportAnalytics';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
-import { ConsumablesAnalysisPanel } from './ConsumablesAnalysisPanel';
 
 type ReportSubTab = 'monthly' | 'defects' | 'jobs' | 'telemetry' | 'forecast' | 'customer';
 
@@ -1253,12 +1252,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
           ) : (
             <>
-              <ConsumablesAnalysisPanel
-                machineId={effectiveMachineId}
-                logs={logs}
-                onViewLog={onViewLog}
-              />
-
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <SVGLineChart
                   title="ชั่วโมงเดินเครื่องสะสม (Total Hrs & Load Hrs)"
