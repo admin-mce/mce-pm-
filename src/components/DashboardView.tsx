@@ -34,6 +34,7 @@ import {
   computeMonthlyPlanProgress,
   isFollowUpJobReport,
 } from '../utils/reportAnalytics';
+import { DEMO_SEED_SUMMARY } from '../utils/sampleDataSeed';
 import { DueStateText, MachineStatusText, OverallResultText } from './StatusIndicator';
 import { SparePartAlertMonitor } from './SparePartAlertMonitor';
 
@@ -359,12 +360,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {demoStatsCount === 0 ? (
                 <span>
                   <strong className="text-slate-900">ทดสอบระบบก่อนใช้งานจริง:</strong>{' '}
-                  สร้างข้อมูลตัวอย่าง 100 รายการ (ลูกค้า 20 · เครื่องจักร 30 · ประวัติ PM 35 · งานซ่อม 15 — ไม่เพิ่ม User)
+                  สร้างข้อมูลตัวอย่าง {DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ (ลูกค้า{' '}
+                  {DEMO_SEED_SUMMARY.customers} · เครื่องจักร {DEMO_SEED_SUMMARY.machines} · ประวัติ PM{' '}
+                  {DEMO_SEED_SUMMARY.logs} · งานซ่อม {DEMO_SEED_SUMMARY.jobReports} — ไม่เพิ่ม User)
+                </span>
+              ) : demoStatsCount < DEMO_SEED_SUMMARY.total ? (
+                <span>
+                  <strong className="text-slate-900">
+                    มีข้อมูลตัวอย่างทดสอบ (-DEMO-) อยู่ในระบบ {demoStatsCount.toLocaleString()} /{' '}
+                    {DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ
+                  </strong>{' '}
+                  · กดเพิ่มส่วนที่เหลืออีก {(DEMO_SEED_SUMMARY.total - demoStatsCount).toLocaleString()} รายการ
+                  หรือลบเฉพาะข้อมูลตัวอย่างออกได้ (ไม่กระทบข้อมูลจริงและ Users)
                 </span>
               ) : (
                 <span>
                   <strong className="text-slate-900">
-                    มีข้อมูลตัวอย่างทดสอบ (-DEMO-) อยู่ในระบบ {demoStatsCount} รายการ
+                    มีข้อมูลตัวอย่างทดสอบ (-DEMO-) อยู่ในระบบ {demoStatsCount.toLocaleString()} รายการ
                   </strong>{' '}
                   · สามารถลบเฉพาะข้อมูลตัวอย่างออกได้เมื่อทดสอบเสร็จ (ไม่กระทบข้อมูลจริงและ Users)
                 </span>
@@ -372,26 +384,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {demoStatsCount === 0 ? (
+            {demoStatsCount < DEMO_SEED_SUMMARY.total && (
               <button
                 type="button"
                 onClick={onSeedDemoData}
                 className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Database className="w-3.5 h-3.5" />
-                <span>สร้างข้อมูลตัวอย่าง 100 รายการ</span>
+                <span>
+                  {demoStatsCount === 0
+                    ? `สร้างข้อมูลตัวอย่าง ${DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ`
+                    : `เพิ่มข้อมูลตัวอย่าง (+${(DEMO_SEED_SUMMARY.total - demoStatsCount).toLocaleString()} รายการ)`}
+                </span>
               </button>
-            ) : (
-              onClearDemoData && (
-                <button
-                  type="button"
-                  onClick={onClearDemoData}
-                  className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>ล้างข้อมูลตัวอย่าง (-DEMO-)</span>
-                </button>
-              )
+            )}
+            {demoStatsCount > 0 && onClearDemoData && (
+              <button
+                type="button"
+                onClick={onClearDemoData}
+                className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>ล้างข้อมูลตัวอย่าง (-DEMO-)</span>
+              </button>
             )}
           </div>
         </section>

@@ -101,7 +101,7 @@ export const ALERT_SEVERITY_PRIORITY: Record<AlertSeverity, number> = {
   NORMAL: 3,
 };
 
-export const WARNING_REMAINING_HOURS_THRESHOLD = 250;
+export const WARNING_REMAINING_HOURS_THRESHOLD = 1500;
 export const WARNING_NEXT_PM_DAYS_THRESHOLD = 14;
 
 const SKIP_ALL_NUMERIC_STATUS_REGEX = /^(n\/a|na)$/i;
@@ -441,7 +441,7 @@ export function evaluateSingleMachineAlert(
             : `ชั่วโมงคงเหลือครบกำหนด/ติดลบ (${parsedHours.numericHours.toLocaleString()} ชม.)`;
         } else if (parsedHours.numericHours <= WARNING_REMAINING_HOURS_THRESHOLD) {
           severity = 'WARNING';
-          alertReason = `ชั่วโมงคงเหลือใกล้ครบกำหนด (${parsedHours.numericHours.toLocaleString()} ≤ ${WARNING_REMAINING_HOURS_THRESHOLD} ชม.)`;
+          alertReason = `ชั่วโมงคงเหลือใกล้ครบกำหนด (${parsedHours.numericHours.toLocaleString()} ≤ ${WARNING_REMAINING_HOURS_THRESHOLD.toLocaleString()} ชม.)`;
         } else if (isChangedReset) {
           severity = 'NORMAL';
           alertReason = `เพิ่งเปลี่ยนอะไหล่ในรอบนี้ (เริ่มนับใหม่ ${parsedHours.numericHours.toLocaleString()} ชม.)`;

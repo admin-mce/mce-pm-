@@ -47,6 +47,7 @@ import { parseCustomersFromCSV } from '../utils/csv';
 import {
   deleteDemoSampleData,
   DEMO_ID_REGEX,
+  DEMO_SEED_SUMMARY,
   seedSampleTestData,
 } from '../utils/sampleDataSeed';
 
@@ -156,19 +157,26 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
 
   const handleSeedDemoData = () => {
     setSeedNotice(null);
+    const remainingToAdd = Math.max(0, DEMO_SEED_SUMMARY.total - demoStats.total);
+    const isIncremental = demoStats.total > 0 && remainingToAdd > 0;
     onRequestConfirmation({
-      title: 'สร้างข้อมูลตัวอย่างทดสอบระบบ (100 รายการ — ไม่เพิ่ม User)',
-      description:
-        'ระบบจะเพิ่มข้อมูลจำลองครบทุกหน้าจอลงใน Google Sheet เพื่อทดสอบก่อนใช้งานจริง โดยไม่เพิ่มหรือแก้ไขข้อมูลในแท็บ Users',
+      title: isIncremental
+        ? `เพิ่มข้อมูลตัวอย่างทดสอบอีก ${remainingToAdd.toLocaleString()} รายการ (รวม ${DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ — ไม่เพิ่ม User)`
+        : `สร้างข้อมูลตัวอย่างทดสอบระบบ (${DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ — ไม่เพิ่ม User)`,
+      description: isIncremental
+        ? 'ระบบจะข้ามรหัส -DEMO- ที่มีอยู่แล้ว และเพิ่มเฉพาะข้อมูลตัวอย่างชุดใหม่ลงใน Google Sheet โดยไม่แก้ไขข้อมูลจริงและแท็บ Users'
+        : 'ระบบจะเพิ่มข้อมูลจำลองครบทุกหน้าจอลงใน Google Sheet เพื่อทดสอบก่อนใช้งานจริง โดยไม่เพิ่มหรือแก้ไขข้อมูลในแท็บ Users',
       sheetTabSummary: `ไฟล์: ${meta.title}`,
       details: [
-        { label: 'ลูกค้า (Customers)', value: '20 รายการ (CUS-DEMO-01..20)' },
-        { label: 'เครื่องจักร (Machines)', value: '30 เครื่อง (MC-DEMO-001..030)' },
-        { label: 'บันทึกตรวจ PM (PM_Logs)', value: '35 ใบงาน + รายการตรวจ 32 ข้อ/ใบ' },
-        { label: 'ใบแจ้งซ่อม/Job (Job_Reports)', value: '15 ใบงาน (รวมเคสติดตามผล & เดือนนี้)' },
+        { label: 'ลูกค้า (Customers)', value: `${DEMO_SEED_SUMMARY.customers} รายการ (CUS-DEMO-01..50)` },
+        { label: 'เครื่องจักร (Machines)', value: `${DEMO_SEED_SUMMARY.machines} เครื่อง (MC-DEMO-001..090)` },
+        { label: 'บันทึกตรวจ PM (PM_Logs)', value: `${DEMO_SEED_SUMMARY.logs} ใบงาน + รายการตรวจ 32 ข้อ/ใบ` },
+        { label: 'ใบแจ้งซ่อม/Job (Job_Reports)', value: `${DEMO_SEED_SUMMARY.jobReports} ใบงาน (รวมเคสติดตามผล & เดือนนี้)` },
         { label: 'แท็บ Users', value: 'ไม่เพิ่ม / ไม่เปลี่ยนแปลงข้อมูลผู้ใช้' },
       ],
-      confirmLabel: 'สร้างข้อมูลตัวอย่าง 100 รายการ',
+      confirmLabel: isIncremental
+        ? `เพิ่มข้อมูลตัวอย่างอีก ${remainingToAdd.toLocaleString()} รายการ`
+        : `สร้างข้อมูลตัวอย่าง ${DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ`,
       onConfirm: async () => {
         const res = await seedSampleTestData(meta, users);
         const totalAdded =
@@ -1122,24 +1130,25 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
       {/* Sub-tab 3: Google Sheet Settings (Admin Only) */}
       {access.isAdmin && effectiveSubTab === 'database' && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 max-w-2xl space-y-5">
-          {/* 100-Record Sample Data Seeder (No Users Added) */}
+          {/* 300-Record Sample Data Seeder (No Users Added) */}
           <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Database className="w-4 h-4 text-blue-700 shrink-0" />
                 <h4 className="text-sm font-semibold text-slate-900">
-                  ข้อมูลตัวอย่างสำหรับทดสอบระบบก่อนใช้งานจริง (100 รายการ)
+                  ข้อมูลตัวอย่างสำหรับทดสอบระบบก่อนใช้งานจริง ({DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ)
                 </h4>
               </div>
               {demoStats.total > 0 && (
                 <span className="text-xs font-mono font-semibold text-blue-700">
-                  มีข้อมูลตัวอย่างอยู่ {demoStats.total} รายการ
+                  มีข้อมูลตัวอย่างอยู่ {demoStats.total.toLocaleString()} / {DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              สร้างข้อมูลจำลองครบทุกโมดูล (ลูกค้า 20 · เครื่องจักร 30 · บันทึก PM 35 พร้อม 32 รายการตรวจ · ใบแจ้งซ่อม/Job 15 รวมงานเดือนนี้และงานติดตามผล)
-              เพื่อทดสอบกราฟ รายงานผู้บริหาร และ PDF A4 —{' '}
+              สร้างข้อมูลจำลองครบทุกโมดูล (ลูกค้า {DEMO_SEED_SUMMARY.customers} · เครื่องจักร{' '}
+              {DEMO_SEED_SUMMARY.machines} · บันทึก PM {DEMO_SEED_SUMMARY.logs} พร้อม 32 รายการตรวจ · ใบแจ้งซ่อม/Job{' '}
+              {DEMO_SEED_SUMMARY.jobReports} รวมงานเดือนนี้และงานติดตามผล) เพื่อทดสอบกราฟ รายงานผู้บริหาร และ PDF A4 —{' '}
               <strong className="text-slate-900">ไม่เพิ่มข้อมูลในแท็บ Users</strong>
             </p>
 
@@ -1156,7 +1165,11 @@ export const CustomersAndSettingsView: React.FC<CustomersAndSettingsViewProps> =
                 className="min-h-[42px] px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg inline-flex items-center gap-2"
               >
                 <Database className="w-4 h-4" />
-                <span>สร้างข้อมูลตัวอย่าง 100 รายการ (ไม่เพิ่ม User)</span>
+                <span>
+                  {demoStats.total > 0 && demoStats.total < DEMO_SEED_SUMMARY.total
+                    ? `เพิ่มข้อมูลตัวอย่างอีก ${(DEMO_SEED_SUMMARY.total - demoStats.total).toLocaleString()} รายการ (ไม่เพิ่ม User)`
+                    : `สร้างข้อมูลตัวอย่าง ${DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ (ไม่เพิ่ม User)`}
+                </span>
               </button>
               {demoStats.total > 0 && (
                 <button

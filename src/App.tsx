@@ -61,6 +61,7 @@ import {
 import {
   deleteDemoSampleData,
   DEMO_ID_REGEX,
+  DEMO_SEED_SUMMARY,
   seedSampleTestData,
 } from './utils/sampleDataSeed';
 import {
@@ -432,19 +433,26 @@ export default function App() {
 
   const handleSeedDemoData = () => {
     if (!spreadsheetMeta) return;
+    const remainingToAdd = Math.max(0, DEMO_SEED_SUMMARY.total - demoCounts.total);
+    const isIncremental = demoCounts.total > 0 && remainingToAdd > 0;
     setConfirmationRequest({
-      title: 'สร้างข้อมูลตัวอย่างทดสอบระบบ (100 รายการ — ไม่เพิ่ม User)',
-      description:
-        'ระบบจะเพิ่มข้อมูลจำลองครบทุกหน้าจอลงใน Google Sheet เพื่อทดสอบก่อนใช้งานจริง โดยไม่เพิ่มหรือแก้ไขข้อมูลในแท็บ Users',
+      title: isIncremental
+        ? `เพิ่มข้อมูลตัวอย่างทดสอบอีก ${remainingToAdd.toLocaleString()} รายการ (รวม ${DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ — ไม่เพิ่ม User)`
+        : `สร้างข้อมูลตัวอย่างทดสอบระบบ (${DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ — ไม่เพิ่ม User)`,
+      description: isIncremental
+        ? 'ระบบจะข้ามรหัส -DEMO- ที่มีอยู่แล้ว และเพิ่มเฉพาะข้อมูลตัวอย่างชุดใหม่ลงใน Google Sheet โดยไม่แก้ไขข้อมูลจริงและแท็บ Users'
+        : 'ระบบจะเพิ่มข้อมูลจำลองครบทุกหน้าจอลงใน Google Sheet เพื่อทดสอบก่อนใช้งานจริง โดยไม่เพิ่มหรือแก้ไขข้อมูลในแท็บ Users',
       sheetTabSummary: `ไฟล์: ${spreadsheetMeta.title}`,
       details: [
-        { label: 'ลูกค้า (Customers)', value: '20 รายการ (CUS-DEMO-01..20)' },
-        { label: 'เครื่องจักร (Machines)', value: '30 เครื่อง (MC-DEMO-001..030)' },
-        { label: 'บันทึกตรวจ PM (PM_Logs)', value: '35 ใบงาน + รายการตรวจ 32 ข้อ/ใบ' },
-        { label: 'ใบแจ้งซ่อม/Job (Job_Reports)', value: '15 ใบงาน (รวมเคสติดตามผล & เดือนนี้)' },
+        { label: 'ลูกค้า (Customers)', value: `${DEMO_SEED_SUMMARY.customers} รายการ (CUS-DEMO-01..50)` },
+        { label: 'เครื่องจักร (Machines)', value: `${DEMO_SEED_SUMMARY.machines} เครื่อง (MC-DEMO-001..090)` },
+        { label: 'บันทึกตรวจ PM (PM_Logs)', value: `${DEMO_SEED_SUMMARY.logs} ใบงาน + รายการตรวจ 32 ข้อ/ใบ` },
+        { label: 'ใบแจ้งซ่อม/Job (Job_Reports)', value: `${DEMO_SEED_SUMMARY.jobReports} ใบงาน (รวมเคสติดตามผล & เดือนนี้)` },
         { label: 'แท็บ Users', value: 'ไม่เพิ่ม / ไม่เปลี่ยนแปลงข้อมูลผู้ใช้' },
       ],
-      confirmLabel: 'สร้างข้อมูลตัวอย่าง 100 รายการ',
+      confirmLabel: isIncremental
+        ? `เพิ่มข้อมูลตัวอย่างอีก ${remainingToAdd.toLocaleString()} รายการ`
+        : `สร้างข้อมูลตัวอย่าง ${DEMO_SEED_SUMMARY.total.toLocaleString()} รายการ`,
       onConfirm: async () => {
         const res = await seedSampleTestData(spreadsheetMeta, users);
         setSpreadsheetMeta(res.updatedMeta);

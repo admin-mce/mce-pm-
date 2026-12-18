@@ -29,6 +29,14 @@ import { serializeSignature } from './signature';
 
 export const DEMO_ID_REGEX = /^(CUS|MC|PM|EMR|JOB)-DEMO-/i;
 
+export const DEMO_SEED_SUMMARY = {
+  customers: 50,
+  machines: 90,
+  logs: 115,
+  jobReports: 45,
+  total: 300,
+} as const;
+
 export interface SeedDemoResult {
   updatedMeta: SpreadsheetMeta;
   addedCustomers: number;
@@ -239,6 +247,267 @@ const DEMO_COMPANIES: Array<{
     attn: 'คุณภัทรพล Engineering',
     location: 'Clean Utility Room',
   },
+  {
+    name: 'บริษัท อมตะซิตี้ ระยอง ฟู้ดแปรรูป จำกัด',
+    address: '7/188 นิคมอุตสาหกรรมอมตะซิตี้ ปลวกแดง ระยอง 21140',
+    tel: '038-956-410',
+    tel2: '081-522-4190',
+    fax: '038-956-415',
+    attn: 'คุณธวัชชัย ฝ่ายวิศวกรรม',
+    location: 'Compressor Room Building 2',
+  },
+  {
+    name: 'บริษัท บางกะดี เซมิคอนดักเตอร์ จำกัด',
+    address: '139 สวนอุตสาหกรรมบางกะดี เมืองปทุมธานี 12000',
+    tel: '02-501-2400',
+    tel2: '089-612-8834',
+    fax: '02-501-2409',
+    attn: 'คุณนฤมล Facility Manager',
+    location: 'CDA Utility Station 1',
+  },
+  {
+    name: 'บริษัท เกตเวย์ เมทัล คาสติ้ง จำกัด',
+    address: '288 หมู่ 7 นิคมอุตสาหกรรมเกตเวย์ซิตี้ แปลงยาว ฉะเชิงเทรา 24190',
+    tel: '038-575-310',
+    tel2: '081-834-7712',
+    fax: '038-575-319',
+    attn: 'คุณสมชาย หัวหน้าซ่อมบำรุง',
+    location: 'Foundry Air Supply Zone',
+  },
+  {
+    name: 'บริษัท สหพัฒน์ คอนซูเมอร์ แพ็ค จำกัด',
+    address: '600/21 สวนอุตสาหกรรมเครือสหพัฒน์ ศรีราชา ชลบุรี 20230',
+    tel: '038-480-920',
+    tel2: '086-410-5590',
+    fax: '038-480-928',
+    attn: 'คุณกิตติพงษ์ Maintenance Lead',
+    location: 'Packaging Line Air Room',
+  },
+  {
+    name: 'บริษัท เหมราช ลาสติก โมลดิ้ง จำกัด',
+    address: '500/44 นิคมอุตสาหกรรมอีสเทิร์นซีบอร์ด ระยอง 21140',
+    tel: '038-950-180',
+    tel2: '081-944-6210',
+    fax: '038-950-188',
+    attn: 'คุณไพโรจน์ ฝ่ายเครื่องกล',
+    location: 'Injection Hall B',
+  },
+  {
+    name: 'บริษัท ไฮเทค ออโต้ พาร์ทส อยุธยา จำกัด',
+    address: '118 หมู่ 1 นิคมอุตสาหกรรมบ้านหว้า (ไฮเทค) บางปะอิน พระนครศรีอยุธยา 13160',
+    tel: '035-350-720',
+    tel2: '089-712-3044',
+    fax: '035-350-729',
+    attn: 'คุณวีระยุทธ Utility Dept.',
+    location: 'Stamping Press Air Station',
+  },
+  {
+    name: 'บริษัท บางปะอิน เปเปอร์ แอนด์ บอร์ด จำกัด',
+    address: '95 นิคมอุตสาหกรรมบางปะอิน บางปะอิน พระนครศรีอยุธยา 13160',
+    tel: '035-221-860',
+    tel2: '081-603-9921',
+    fax: '035-221-869',
+    attn: 'คุณสุรชัย วิศวกรอาวุโส',
+    location: 'Corrugator Line 1 Utility',
+  },
+  {
+    name: 'บริษัท นิคมพัฒนา สตีล ฟอร์จจิ้ง จำกัด',
+    address: '188 ซ.สาย 13 นิคมพัฒนา ระยอง 21180',
+    tel: '038-636-410',
+    tel2: '084-750-1122',
+    fax: '038-636-415',
+    attn: 'คุณอดิศักดิ์ ฝ่ายซ่อมบำรุง',
+    location: 'Heat Treatment Utility',
+  },
+  {
+    name: 'บริษัท ท่าพระ เมดิคอล ซัพพลาย จำกัด',
+    address: '312 ถ.เพชรเกษม ภาษีเจริญ กรุงเทพฯ 10160',
+    tel: '02-467-5100',
+    tel2: '081-790-3345',
+    fax: '02-467-5108',
+    attn: 'คุณศิริวรรณ QA/Engineering',
+    location: 'Sterile Room Oil-Free Bay',
+  },
+  {
+    name: 'บริษัท รังสิต เคมิคอล ฟอร์มูเลชั่น จำกัด',
+    address: '82/15 ถ.พหลโยธิน คลองหนึ่ง คลองหลวง ปทุมธานี 12120',
+    tel: '02-516-4300',
+    tel2: '089-204-8811',
+    fax: '02-516-4305',
+    attn: 'คุณชลิต Plant Engineer',
+    location: 'Mixing Tank Instrument Air',
+  },
+  {
+    name: 'บริษัท อ้อมน้อย การทอ แอนด์ ย้อมสี จำกัด',
+    address: '174 ถ.เพชรเกษม อ้อมน้อย กระทุ่มแบน สมุทรสาคร 74130',
+    tel: '02-810-3700',
+    tel2: '081-563-7740',
+    fax: '02-810-3709',
+    attn: 'คุณมงคล หัวหน้าช่างโรงงาน',
+    location: 'Dyeing House Air Station',
+  },
+  {
+    name: 'บริษัท แก่งคอย ปูนขาว แอนด์ มินเนอรัล จำกัด',
+    address: '240 หมู่ 5 ทับกวาง แก่งคอย สระบุรี 18260',
+    tel: '036-244-590',
+    tel2: '085-441-9020',
+    fax: '036-244-598',
+    attn: 'คุณประสิทธิ์ ฝ่ายเหมืองและโรงโม่',
+    location: 'Bag Filter Pulse Jet Room',
+  },
+  {
+    name: 'บริษัท บ้านบึง ฟาร์ม แอนด์ ฟู้ด อินดัสทรี จำกัด',
+    address: '99/8 หมู่ 3 หนองซ้ำซาก บ้านบึง ชลบุรี 20170',
+    tel: '038-443-280',
+    tel2: '081-811-6642',
+    fax: '038-443-285',
+    attn: 'คุณจารุวัฒน์ Maintenance',
+    location: 'Cold Chain & Packing Hall',
+  },
+  {
+    name: 'บริษัท พานทอง ไฮดรอลิก ซิสเต็มส์ จำกัด',
+    address: '700/612 นิคมอุตสาหกรรมอมตะนคร พานทอง ชลบุรี 20160',
+    tel: '038-468-710',
+    tel2: '089-675-2109',
+    fax: '038-468-719',
+    attn: 'คุณวรวุฒิ หัวหน้าแผนกซ่อมบำรุง',
+    location: 'CNC Machining Wing 3',
+  },
+  {
+    name: 'บริษัท ปลวกแดง โซลาร์ กลาส จำกัด',
+    address: '300/12 นิคมอุตสาหกรรมสยามอีสเทิร์น ปลวกแดง ระยอง 21140',
+    tel: '038-650-940',
+    tel2: '081-927-4450',
+    fax: '038-650-949',
+    attn: 'คุณปฐมพงศ์ Facility Lead',
+    location: 'Tempering Furnace Air Bay',
+  },
+  {
+    name: 'บริษัท สมุทรปราการ แคนนิ่ง แอนด์ ซีฟู้ด จำกัด',
+    address: '518 ถ.สุขุมวิท ท้ายบ้าน เมืองสมุทรปราการ 10280',
+    tel: '02-387-1600',
+    tel2: '086-901-3377',
+    fax: '02-387-1608',
+    attn: 'คุณบัญชา ฝ่ายผลิตและวิศวกรรม',
+    location: 'Retort Sterilizer Station',
+  },
+  {
+    name: 'บริษัท บางพลี ไซแอนติฟิก แวร์ จำกัด',
+    address: '104/20 นิคมอุตสาหกรรมบางพลี บางเสาธง สมุทรปราการ 10570',
+    tel: '02-315-4800',
+    tel2: '081-449-8210',
+    fax: '02-315-4809',
+    attn: 'คุณศุภกิจ ฝ่ายอาคารสถานที่',
+    location: 'Cleanroom Airlock Supply',
+  },
+  {
+    name: 'บริษัท โคราช แอโกร โพรเซสซิ่ง จำกัด',
+    address: '355 หมู่ 6 เขตอุตสาหกรรมสุรนารี เมืองนครราชสีมา 30000',
+    tel: '044-212-650',
+    tel2: '089-845-1200',
+    fax: '044-212-655',
+    attn: 'คุณธีรยุทธ Maintenance Sup.',
+    location: 'Silo Pneumatic Conveying Room',
+  },
+  {
+    name: 'บริษัท เชียงใหม่ เบฟเวอเรจ แพ็ค จำกัด',
+    address: '168 นิคมอุตสาหกรรมภาคเหนือ บ้านกลาง เมืองลำพูน 51000',
+    tel: '053-581-420',
+    tel2: '081-882-5310',
+    fax: '053-581-429',
+    attn: 'คุณณัฐพล Utility Engineer',
+    location: 'PET Blow Molding Station',
+  },
+  {
+    name: 'บริษัท หาดใหญ่ รับเบอร์ ลาเท็กซ์ จำกัด',
+    address: '215 ถ.กาญจนวนิช พะตง หาดใหญ่ สงขลา 90230',
+    tel: '074-291-730',
+    tel2: '081-959-4402',
+    fax: '074-291-738',
+    attn: 'คุณสุริยา หัวหน้าช่างซ่อมบำรุง',
+    location: 'Centrifuge Air Compressor Room',
+  },
+  {
+    name: 'บริษัท ศรีมหาโพธิ พัลพ์ แอนด์ เพเพอร์ จำกัด',
+    address: '89 หมู่ 2 ท่าตูม ศรีมหาโพธิ ปราจีนบุรี 25140',
+    tel: '037-208-510',
+    tel2: '084-621-7789',
+    fax: '037-208-519',
+    attn: 'คุณไกรสร Power & Air Plant',
+    location: 'Paper Machine #4 Air Room',
+  },
+  {
+    name: 'บริษัท แปดริ้ว แบตเตอรี่ แมนูแฟคเจอริ่ง จำกัด',
+    address: '410 หมู่ 9 นิคมอุตสาหกรรมทีเอฟดี บางปะกง ฉะเชิงเทรา 24130',
+    tel: '038-514-820',
+    tel2: '081-762-9034',
+    fax: '038-514-828',
+    attn: 'คุณสุพจน์ ฝ่ายซ่อมบำรุง',
+    location: 'Assembly Line Air Header',
+  },
+  {
+    name: 'บริษัท บ้านโป่ง ชูการ์ แอนด์ ไบโอเอ็นเนอร์ยี จำกัด',
+    address: '150 หมู่ 4 หนองอ้อ บ้านโป่ง ราชบุรี 70110',
+    tel: '032-221-940',
+    tel2: '089-915-6700',
+    fax: '032-221-949',
+    attn: 'คุณคมสันต์ วิศวกรซ่อมบำรุง',
+    location: 'Boiler Instrument Air Room',
+  },
+  {
+    name: 'บริษัท อู่ตะเภา แอโรสเปซ คอมโพสิต จำกัด',
+    address: '9/12 หมู่ 3 พลา บ้านฉาง ระยอง 21130',
+    tel: '038-603-450',
+    tel2: '081-809-1125',
+    fax: '038-603-458',
+    attn: 'คุณพชร Facility Supervisor',
+    location: 'Autoclave Air Supply Bay',
+  },
+  {
+    name: 'บริษัท พัฒนานิคม แดรี่ ฟาร์ม โปรดักส์ จำกัด',
+    address: '277 หมู่ 8 ดีลัง พัฒนานิคม ลพบุรี 15140',
+    tel: '036-491-330',
+    tel2: '086-345-8901',
+    fax: '036-491-339',
+    attn: 'คุณวันชัย ฝ่ายวิศวกรรมอาหาร',
+    location: 'UHT Filling Machine Air Bay',
+  },
+  {
+    name: 'บริษัท มีนบุรี เอ็นจิเนียริ่ง แอนด์ ทูลส์ จำกัด',
+    address: '68 ถ.สุวินทวงศ์ แสนแสบ มีนบุรี กรุงเทพฯ 10510',
+    tel: '02-543-8200',
+    tel2: '081-634-5521',
+    fax: '02-543-8209',
+    attn: 'คุณอำนาจ ช่างอาวุโส',
+    location: 'Laser & Powder Coating Line',
+  },
+  {
+    name: 'บริษัท สามโคก เซรามิก เวอร์คส์ จำกัด',
+    address: '133 หมู่ 3 เชียงรากน้อย สามโคก ปทุมธานี 12160',
+    tel: '02-593-4100',
+    tel2: '089-412-7760',
+    fax: '02-593-4108',
+    attn: 'คุณสมคิด ฝ่ายซ่อมบำรุง',
+    location: 'Kiln & Spray Booth Utility',
+  },
+  {
+    name: 'บริษัท มาบข่า โพลีเอทิลีน ไพพ์ จำกัด',
+    address: '45/18 ถ.สาย 3191 มาบข่า นิคมพัฒนา ระยอง 21180',
+    tel: '038-892-610',
+    tel2: '081-940-8832',
+    fax: '038-892-619',
+    attn: 'คุณยุทธนา Production Eng.',
+    location: 'Extrusion Cooling Air Room',
+  },
+  {
+    name: 'บริษัท บางปะกง มารีน ชิปยาร์ด จำกัด',
+    address: '888 หมู่ 1 ท่าข้าม บางปะกง ฉะเชิงเทรา 24130',
+    tel: '038-531-900',
+    tel2: '084-880-2241',
+    fax: '038-531-909',
+    attn: 'คุณบัญชา ฝ่ายเครื่องจักรกลหนัก',
+    location: 'Sandblasting & Paint Air Yard',
+  },
 ];
 
 const KAESER_SPECS = [
@@ -432,12 +701,13 @@ function buildDemoCheckItems(opts: {
 }
 
 /**
- * Generates and appends 100 realistic sample records into Google Sheet:
- *   - 20 Customers (CUS-DEMO-01 .. CUS-DEMO-20)
- *   - 30 Machines  (MC-DEMO-001 .. MC-DEMO-030)
- *   - 35 PM_Logs   (PM-DEMO-001 .. PM-DEMO-035) with 32 wide columns
- *   - 15 Job_Reports (EMR-DEMO-.. / JOB-DEMO-..)
- * Total = 100 sample records. NEVER adds or modifies any row in the Users tab.
+ * Generates and appends 300 realistic sample records into Google Sheet:
+ *   - 50 Customers  (CUS-DEMO-01 .. CUS-DEMO-50)
+ *   - 90 Machines   (MC-DEMO-001 .. MC-DEMO-090)
+ *   - 115 PM_Logs   (PM-DEMO-001 .. PM-DEMO-115) with 32 wide columns
+ *   - 45 Job_Reports (EMR-DEMO-.. / JOB-DEMO-..)
+ * Total = 300 sample records. NEVER adds or modifies any row in the Users tab.
+ * Idempotent: skips any existing DEMO IDs so adding on top of an earlier 100-record seed appends the 200 new records cleanly.
  */
 export async function seedSampleTestData(
   meta: SpreadsheetMeta,
@@ -463,7 +733,7 @@ export async function seedSampleTestData(
 
   let skippedExisting = 0;
 
-  // 1) 20 Sample Customers
+  // 1) 50 Sample Customers (20 initial + 30 additional)
   const demoCustomers: Customer[] = DEMO_COMPANIES.map((c, idx) => ({
     rowNumber: 0,
     CusID: `CUS-DEMO-${String(idx + 1).padStart(2, '0')}`,
@@ -484,40 +754,61 @@ export async function seedSampleTestData(
     }
   });
 
-  // 2) 30 Sample Machines spread across 20 customers & 5 field teams
+  // 2) 90 Sample Machines (30 initial + 60 additional) spread across all 50 customers & 5 field teams
   const demoMachines: Machine[] = [];
+  const machineCompanyIdx: number[] = [];
   const machineRowsToAppend: string[][] = [];
 
-  for (let i = 0; i < 30; i += 1) {
-    const cus = demoCustomers[i % demoCustomers.length];
-    const compInfo = DEMO_COMPANIES[i % DEMO_COMPANIES.length];
-    const spec = KAESER_SPECS[i % KAESER_SPECS.length];
+  for (let i = 0; i < 90; i += 1) {
+    // Preserve exact customer mapping for first 30 machines, then cover CUS-DEMO-21..50 and multi-machine plants
+    const compIdx =
+      i < 30
+        ? i % 20
+        : i < 60
+        ? 20 + (i - 30)
+        : (i - 60) % demoCustomers.length;
+    machineCompanyIdx.push(compIdx);
+
+    const cus = demoCustomers[compIdx];
+    const compInfo = DEMO_COMPANIES[compIdx];
+    const spec = KAESER_SPECS[(i + Math.floor(i / 10)) % KAESER_SPECS.length];
     const team = PM_FIELD_TEAMS[i % PM_FIELD_TEAMS.length];
     const cycleDays = i % 5 === 0 ? 60 : i % 3 === 0 ? 180 : 90;
 
-    // Distribute NextPMDate realistically:
-    // 0..5   -> Overdue (-24 to -4 days)
-    // 6..11  -> Due soon (1 to 13 days)
-    // 12..16 -> Due 15..28 days
-    // 17..29 -> Upcoming 32..85 days
     let nextOffsetDays: number;
-    if (i <= 5) nextOffsetDays = -24 + i * 4;
-    else if (i <= 11) nextOffsetDays = 1 + (i - 6) * 2;
-    else if (i <= 16) nextOffsetDays = 15 + (i - 12) * 3;
-    else nextOffsetDays = 32 + (i - 17) * 4;
+    if (i < 30) {
+      if (i <= 5) nextOffsetDays = -24 + i * 4;
+      else if (i <= 11) nextOffsetDays = 1 + (i - 6) * 2;
+      else if (i <= 16) nextOffsetDays = 15 + (i - 12) * 3;
+      else nextOffsetDays = 32 + (i - 17) * 4;
+    } else {
+      const mod = (i - 30) % 10;
+      if (mod <= 1) nextOffsetDays = -26 + ((i * 3) % 24);
+      else if (mod <= 4) nextOffsetDays = 1 + ((i * 2) % 13);
+      else if (mod <= 6) nextOffsetDays = 15 + ((i * 3) % 15);
+      else nextOffsetDays = 32 + ((i * 5) % 58);
+    }
 
     const nextPMDate = addDaysISO(today, nextOffsetDays);
     const lastPMDate = addDaysISO(nextPMDate, -cycleDays);
 
     let status: MachineStatus = 'Normal';
-    if (i === 1 || i === 4 || i === 18) status = 'Breakdown';
-    else if (i === 0 || i === 2 || i === 7 || i === 13 || i === 22) status = 'Attention';
+    if (i < 30) {
+      if (i === 1 || i === 4 || i === 18) status = 'Breakdown';
+      else if (i === 0 || i === 2 || i === 7 || i === 13 || i === 22) status = 'Attention';
+    } else {
+      if (i % 14 === 4) status = 'Breakdown';
+      else if (i % 6 === 1) status = 'Attention';
+    }
+
+    const unitSuffix =
+      i >= 60 ? ` #${Math.floor(i / 30) + 1}` : i >= 20 && i < 30 ? ' #2' : '';
 
     const machine: Machine = {
       rowNumber: 0,
       MachineID: `MC-DEMO-${String(i + 1).padStart(3, '0')}`,
       CusID: cus.CusID,
-      MachineName: `Screw Air Compressor (${spec.model})${i >= 20 ? ' #2' : ''}`,
+      MachineName: `Screw Air Compressor (${spec.model})${unitSuffix}`,
       Model: spec.model,
       SerialNo: `${1800 + i * 37}`,
       Location: compInfo.location,
@@ -627,14 +918,69 @@ export async function seedSampleTestData(
     });
   }
 
+  // 80 additional PM logs (PM-DEMO-036..115):
+  // - 20 historical multi-point logs on MC-DEMO-031..040 (2 older rounds each)
+  // - 60 latest PM logs across MC-DEMO-031..090 (spanning last 6 months & current month)
+  for (let mOffset = 0; mOffset < 10; mOffset += 1) {
+    const mIdx = 30 + mOffset;
+    const histOffsets = [-174 - mOffset * 2, -88 - mOffset * 2];
+    histOffsets.forEach((offset, step) => {
+      const overall: OverallPMResult =
+        step === 1 && mOffset % 4 === 1 ? 'FIX_REQUIRED' : 'PASS';
+      logPlans.push({
+        machineIdx: mIdx,
+        dayOffset: offset,
+        overall,
+        pmType: step === 0 ? 'PM ใหญ่ (เปลี่ยนถ่ายน้ำมัน/ไส้กรอง)' : 'PM ตามรอบปกติ',
+        totalHrs: 10200 + mOffset * 1150 + step * 980,
+        loadHrs: 7200 + mOffset * 810 + step * 720,
+        loadTemp: 80 + (mOffset % 5) + step * 2,
+        idleTemp: 65 + (mOffset % 4) + step,
+        dutyPercent: 60 + ((mOffset * 6 + step * 5) % 26),
+      });
+    });
+  }
+
+  for (let k = 0; k < 60; k += 1) {
+    const mIdx = 30 + k;
+    const machine = demoMachines[mIdx];
+    const overall: OverallPMResult =
+      machine.Status === 'Breakdown'
+        ? 'STOP_USE'
+        : machine.Status === 'Attention' || k % 7 === 3
+        ? 'FIX_REQUIRED'
+        : 'PASS';
+
+    // Spread across current month (-1..-22) and previous 5 months (-28..-165)
+    const dayOffset =
+      k < 24
+        ? -(1 + (k % 22))
+        : -(26 + ((k - 24) * 4));
+
+    logPlans.push({
+      machineIdx: mIdx,
+      dayOffset,
+      overall,
+      pmType: k % 4 === 0 ? 'PM ใหญ่ (เปลี่ยนถ่ายน้ำมัน/ไส้กรอง)' : 'PM ตามรอบปกติ',
+      totalHrs: 8600 + k * 740,
+      loadHrs: 6100 + k * 530,
+      loadTemp: overall === 'STOP_USE' ? 98 + (k % 4) : 78 + (k % 10),
+      idleTemp: 63 + (k % 8),
+      dutyPercent: 56 + ((k * 5) % 32),
+    });
+  }
+
   const cusMap = new Map(demoCustomers.map((c) => [c.CusID, c]));
   const logRowsToAppend: string[][] = [];
 
   logPlans.forEach((plan, idx) => {
     const logId = `PM-DEMO-${String(idx + 1).padStart(3, '0')}`;
     const machine = demoMachines[plan.machineIdx];
-    const compInfo = DEMO_COMPANIES[plan.machineIdx % DEMO_COMPANIES.length];
-    const spec = KAESER_SPECS[plan.machineIdx % KAESER_SPECS.length];
+    const compIdx = machineCompanyIdx[plan.machineIdx] ?? (plan.machineIdx % DEMO_COMPANIES.length);
+    const compInfo = DEMO_COMPANIES[compIdx];
+    const spec =
+      KAESER_SPECS.find((s) => s.model === machine.Model) ??
+      KAESER_SPECS[plan.machineIdx % KAESER_SPECS.length];
     const teamCode = normalizeTeamCode(machine.AssignedTech) || 'A';
     const techName = pickTechnicianNameForTeam(teamCode, existingUsers);
     const pmDate = addDaysISO(today, plan.dayOffset);
@@ -918,6 +1264,119 @@ export async function seedSampleTestData(
     },
   ];
 
+  // 30 additional realistic Job Reports (016..045) covering MC-DEMO-031..090
+  const extraJobTemplates: Array<{
+    type: JobReportType;
+    contract: JobContractStatus;
+    problem: string;
+    rootCause: string;
+    action: string;
+    statusAfter: MachineStatus;
+  }> = [
+    {
+      type: 'EMERGENCY',
+      contract: 'IN_CONTRACT',
+      problem: 'เครื่องตัด High Temp 106°C ช่วงบ่ายโหลดต่อเนื่อง',
+      rootCause: 'ครีบ Oil/After Cooler สะสมฝุ่นแป้งและพัดลมระบายความร้อนหมุนช้า',
+      action: 'เป่าล้างทำความสะอาดแผง Cooler และปรับตั้งรอบพัดลม ทดสอบโหลดปกติที่ 83°C',
+      statusAfter: 'Normal',
+    },
+    {
+      type: 'JOB',
+      contract: 'IN_CONTRACT',
+      problem: 'ตรวจเช็กและเปลี่ยนชุดกรอง Air Filter + Oil Filter ครบชั่วโมงงาน',
+      rootCause: 'ครบวาระบำรุงรักษา 3,000 ชั่วโมงตามแผน PM',
+      action: 'เปลี่ยน Air Filter, Oil Filter และเติมน้ำมัน Sigma Fluid MOH เรียบร้อย',
+      statusAfter: 'Normal',
+    },
+    {
+      type: 'EMERGENCY',
+      contract: 'OUT_CONTRACT',
+      problem: 'หน้าจอ Sigma Control แจ้งเตือน Motor Overload Trip',
+      rootCause: 'หน้าสัมผัส Main Contactor สึกหรอและกระแส L3 สูงกว่าปกติเล็กน้อย',
+      action: 'ถอดทำความสะอาดหน้าสัมผัสชั่วคราว และออกใบเสนอราคาเปลี่ยนชุด Contactor',
+      statusAfter: 'Attention',
+    },
+    {
+      type: 'JOB',
+      contract: 'OUT_CONTRACT',
+      problem: 'พบน้ำมันปนออกทางชุด Air Dryer และปลายท่อลมใช้งาน',
+      rootCause: 'Oil Separator Element เสื่อมสภาพและ Scavenge Line อุดตันบางส่วน',
+      action: 'เปลี่ยน Oil Separator Element ใหม่พร้อมล้างหัวฉีด Scavenge Line',
+      statusAfter: 'Normal',
+    },
+    {
+      type: 'EMERGENCY',
+      contract: 'IN_CONTRACT',
+      problem: 'เครื่องไม่โหลดลม (No Load) แม้ความดันระบบลดต่ำกว่า 5.5 bar',
+      rootCause: 'Solenoid Valve ควบคุม Inlet Valve ค้างจากความชื้นในสายลมควบคุม',
+      action: 'ถอดล้างชุด Solenoid Valve และเปลี่ยนชุด Seal Kit Inlet Valve ปิดงานปกติ',
+      statusAfter: 'Normal',
+    },
+    {
+      type: 'JOB',
+      contract: 'IN_CONTRACT',
+      problem: 'เปลี่ยนสายพาน V-Belt และตั้งความตึงใหม่ตามรอบ 8,000 ชม.',
+      rootCause: 'สายพานเริ่มแตกลายงาและมีเสียงดังขณะออกตัว',
+      action: 'เปลี่ยน V-Belt ครบชุด พร้อมตรวจสอบ Alignment ของ Pulley มอเตอร์และหัวอัด',
+      statusAfter: 'Normal',
+    },
+    {
+      type: 'EMERGENCY',
+      contract: 'OUT_CONTRACT',
+      problem: 'มีเสียงดังผิดปกติจากชุด Coupling และมอเตอร์สั่น',
+      rootCause: 'ยางยอย Coupling สึกหรอจากชั่วโมงเดินเครื่องสะสมเกิน 14,000 ชม.',
+      action: 'แจ้งหยุดใช้งานชั่วคราวเพื่อเตรียมยกมอเตอร์เปลี่ยน Coupling Element',
+      statusAfter: 'Breakdown',
+    },
+    {
+      type: 'JOB',
+      contract: 'IN_CONTRACT',
+      problem: 'ตรวจสอบ Pressure Sensor และปรับเทียบเกจวัดหน้าตู้',
+      rootCause: 'ค่าความดันบนหน้าจอคลาดเคลื่อนจากเกจ Analog 0.6 bar',
+      action: 'ทำความสะอาดขั้วสัญญาณ Transducer และ Calibrate ค่าชดเชยตรงตามมาตรฐาน',
+      statusAfter: 'Normal',
+    },
+    {
+      type: 'EMERGENCY',
+      contract: 'IN_CONTRACT',
+      problem: 'ระบบ Inverter (SFC) ขึ้น Fault DC Link Undervoltage',
+      rootCause: 'ไฟตกชั่วขณะจากสายเมนโรงงานและพัดลมตู้คอนโทรลระบายความร้อนไม่พอ',
+      action: 'ล้างไส้กรองพัดลมตู้ไฟ ตรวจแรงดัน L1-L2-L3 และ Reset Fault ทดสอบเดินเครื่องปกติ',
+      statusAfter: 'Normal',
+    },
+    {
+      type: 'JOB',
+      contract: 'OUT_CONTRACT',
+      problem: 'พบรอยรั่วซึมบริเวณท่ออ่อนไฮดรอลิกชุด Cooler',
+      rootCause: 'ซีลหัวสายไฮดรอลิกแข็งตัวตามอายุงานและแรงสั่นสะเทือน',
+      action: 'เปลี่ยนท่ออ่อนน้ำมันและ O-ring ใหม่ ทดสอบเดินโหลดไม่พบการรั่วซึม',
+      statusAfter: 'Attention',
+    },
+  ];
+
+  for (let j = 0; j < 30; j += 1) {
+    const seqNum = 16 + j;
+    const tpl = extraJobTemplates[j % extraJobTemplates.length];
+    const idPrefix = tpl.type === 'EMERGENCY' ? 'EMR' : 'JOB';
+    const machineIdx = 30 + ((j * 2) % 60);
+    const serviceOffset = j < 10 ? -(1 + j * 2) : -(22 + (j - 10) * 6);
+    const notifyOffset = serviceOffset - (j % 3 === 0 ? 1 : 0);
+
+    jobPlans.push({
+      id: `${idPrefix}-DEMO-${String(seqNum).padStart(3, '0')}`,
+      type: tpl.type,
+      contract: tpl.contract,
+      machineIdx,
+      notifyOffset,
+      serviceOffset,
+      problem: tpl.problem,
+      rootCause: tpl.rootCause,
+      action: tpl.action,
+      statusAfter: tpl.statusAfter,
+    });
+  }
+
   const jobRowsToAppend: string[][] = [];
   jobPlans.forEach((jp, idx) => {
     if (jobIdSet.has(jp.id)) {
@@ -928,7 +1387,8 @@ export async function seedSampleTestData(
 
     const machine = demoMachines[jp.machineIdx];
     const customer = cusMap.get(machine.CusID);
-    const compInfo = DEMO_COMPANIES[jp.machineIdx % DEMO_COMPANIES.length];
+    const compIdx = machineCompanyIdx[jp.machineIdx] ?? (jp.machineIdx % DEMO_COMPANIES.length);
+    const compInfo = DEMO_COMPANIES[compIdx];
     const teamCode = normalizeTeamCode(machine.AssignedTech) || 'A';
     const techName = pickTechnicianNameForTeam(teamCode, existingUsers);
     const notifyDate = addDaysISO(today, jp.notifyOffset);
