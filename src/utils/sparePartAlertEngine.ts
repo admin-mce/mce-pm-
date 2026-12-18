@@ -296,6 +296,41 @@ const TRACKED_PART_DEFS: TrackedChecklistPartDef[] = [
   },
 ];
 
+export function getStandardResetHours(
+  partKey: string,
+  oilType = ''
+): number | null {
+  switch (partKey) {
+    case 'filter_mat':
+      return 8000;
+    case 'air_filter':
+      return 3000;
+    case 'oil_filter':
+      return /S-?570/i.test(oilType) ? 5000 : 3000;
+    case 'oil_separator':
+      return /S-?570/i.test(oilType) ? 5000 : 6000;
+    case 'oil':
+      if (/run-?in/i.test(oilType)) return 1000;
+      if (/S-?570/i.test(oilType)) return 5000;
+      return 3000;
+    case 'v_belt':
+      return 8000;
+    default:
+      return null;
+  }
+}
+
+export function getStandardResetHoursForOrder(
+  order: number,
+  oilType = ''
+): { fieldKey: 'hrs' | 'hrsRemaining'; hours: number } | null {
+  const def = TRACKED_PART_DEFS.find((d) => d.order === order);
+  if (!def) return null;
+  const hours = getStandardResetHours(def.partKey, oilType);
+  if (hours === null) return null;
+  return { fieldKey: def.fieldKey, hours };
+}
+
 function parseSortableTimestamp(ts: string): number {
   const clean = (ts ?? '').trim();
   if (!clean) return 0;
@@ -424,17 +459,37 @@ export function evaluateSingleMachineAlert(
         def.fieldKey,
         def.order === 17 ? oilType : ''
       );
-      const parsedHours = parseRemainingHours(rawHoursInput, status);
+      let parsedHours = parseRemainingHours(rawHoursInput, status);
       const itemNote = (entry?.note ?? '').trim();
       const nonNumericRawNote =
         !parsedHours.isValidNumber && parsedHours.rawText ? parsedHours.rawText : '';
       const combinedNote = [itemNote, nonNumericRawNote].filter(Boolean).join(' · ');
 
+      const stdResetHours = isChangedReset
+        ? getStandardResetHours(def.partKey, oilType)
+        : null;
+      const shouldResetZeroOrBlankToStandard =
+        isChangedReset &&
+        stdResetHours !== null &&
+        ((parsedHours.isValidNumber && parsedHours.numericHours === 0) ||
+          (!parsedHours.isValidNumber && !parsedHours.rawText));
+
+      if (shouldResetZeroOrBlankToStandard && stdResetHours !== null) {
+        parsedHours = {
+          numericHours: stdResetHours,
+          isValidNumber: true,
+          rawText: String(stdResetHours),
+        };
+      }
+
       let severity: AlertSeverity = 'NORMAL';
       let alertReason = 'ชั่วโมงใช้งานและสภาพปกติ';
 
       if (parsedHours.isValidNumber && parsedHours.numericHours !== null) {
-        if (parsedHours.numericHours <= 0) {
+        if (shouldResetZeroOrBlankToStandard) {
+          severity = 'NORMAL';
+          alertReason = `เปลี่ยนอะไหล่ใหม่แล้ว (เริ่มนับตามมาตรฐาน ${parsedHours.numericHours.toLocaleString()} ชม.)`;
+        } else if (parsedHours.numericHours <= 0) {
           severity = 'OVERDUE';
           alertReason = isChangedReset
             ? `ระบุเปลี่ยนใหม่แต่ชั่วโมงคงเหลือ ${parsedHours.numericHours.toLocaleString()} ชม.`

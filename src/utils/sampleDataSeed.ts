@@ -508,6 +508,15 @@ const DEMO_COMPANIES: Array<{
     attn: 'คุณบัญชา ฝ่ายเครื่องจักรกลหนัก',
     location: 'Sandblasting & Paint Air Yard',
   },
+  {
+    name: 'บริษัท อีสเทิร์น ซีบอร์ด เคมิเทค จำกัด',
+    address: '300/88 นิคมอุตสาหกรรมอีสเทิร์นซีบอร์ด ปลวกแดง ระยอง 21140',
+    tel: '038-958-700',
+    tel2: '081-744-9201',
+    fax: '038-958-709',
+    attn: 'คุณชาญชัย ฝ่ายซ่อมบำรุง',
+    location: 'Process Air Compressor Bay 1',
+  },
 ];
 
 const KAESER_SPECS = [
@@ -587,8 +596,12 @@ function buildDemoCheckItems(opts: {
         }
         break;
       case 8:
-        measurements.hrsRemaining = isFix ? '200' : String(1800 + (seedIdx % 4) * 300);
-        if (isFix) note = 'สายพานเริ่มแตกลายงา เสนอเปลี่ยนรอบถัดไป';
+        measurements.hrsRemaining = isFix
+          ? '8000'
+          : seedIdx % 11 === 0
+          ? '0'
+          : String(1100 + (seedIdx % 4) * 350);
+        if (isFix) note = 'เปลี่ยนสายพาน V-Belt ใหม่ครบชุดตามรอบ (รีเซ็ตชั่วโมงมาตรฐาน 8,000 ชม.)';
         break;
       case 9:
         measurements.torque = '45';
@@ -597,25 +610,47 @@ function buildDemoCheckItems(opts: {
         measurements.openingPressure = (baseBar + 1.5).toFixed(1);
         break;
       case 12:
-        measurements.hrs = isFix ? '0' : String(500 + (seedIdx % 4) * 250);
-        if (isFix) note = 'แผ่นกรองฝุ่นอุดตัน เปลี่ยนใหม่หน้างานแล้ว';
+        measurements.hrs = isFix ? '8000' : String(500 + (seedIdx % 4) * 250);
+        if (isFix) note = 'แผ่นกรองฝุ่นอุดตัน เปลี่ยนใหม่หน้างานแล้ว (เริ่มนับใหม่ 8,000 ชม.)';
         break;
       case 13:
-        measurements.hrs = isFix ? '150' : String(1200 + (seedIdx % 3) * 400);
-        if (isFix) note = 'Diff Pressure กรองอากาศเริ่มสูง ควรเตรียมเปลี่ยนรอบหน้า';
+        measurements.hrs = isFix
+          ? '3000'
+          : seedIdx % 9 === 0
+          ? '0'
+          : String(900 + (seedIdx % 3) * 400);
+        if (isFix) note = 'เปลี่ยนไส้กรองอากาศ (Air Filter) ใหม่แล้ว (เริ่มนับใหม่ 3,000 ชม.)';
         break;
       case 14:
-        measurements.hrs = String(1400 + (seedIdx % 3) * 350);
+        measurements.hrs = isFix
+          ? /S-?570/i.test(oilType)
+            ? '5000'
+            : '3000'
+          : String(1200 + (seedIdx % 3) * 350);
         break;
       case 15:
-        measurements.hrs = isFix ? '300' : String(2400 + (seedIdx % 4) * 500);
-        if (isFix) note = 'Oil Separator ใกล้ครบชั่วโมงใช้งาน เสนอราคาเปลี่ยน';
+        measurements.hrs = isFix
+          ? /S-?570/i.test(oilType)
+            ? '5000'
+            : '6000'
+          : seedIdx % 13 === 0
+          ? '0'
+          : String(1400 + (seedIdx % 4) * 500);
+        if (isFix) {
+          note = `เปลี่ยน Oil Separator ใหม่แล้ว (เริ่มนับใหม่ ${
+            /S-?570/i.test(oilType) ? '5,000' : '6,000'
+          } ชม.)`;
+        }
         break;
       case 16:
         measurements.refilledLitres = seedIdx % 4 === 0 ? '1.5' : '0';
         break;
       case 17:
-        measurements.hrs = String(1800 + (seedIdx % 5) * 400);
+        measurements.hrs = isFix
+          ? /S-?570/i.test(oilType)
+            ? '5000'
+            : '3000'
+          : String(1300 + (seedIdx % 5) * 400);
         measurements.oilType = oilType;
         if (oilType === 'อื่นๆ') {
           measurements.oilTypeOther = 'Sigma Fluid S-460 Food Grade';
@@ -763,9 +798,9 @@ export async function seedSampleTestData(
     // Preserve exact customer mapping for first 30 machines, then cover CUS-DEMO-21..50 and multi-machine plants
     const compIdx =
       i < 30
-        ? i % 20
+        ? i % Math.min(20, demoCustomers.length)
         : i < 60
-        ? 20 + (i - 30)
+        ? (20 + (i - 30)) % demoCustomers.length
         : (i - 60) % demoCustomers.length;
     machineCompanyIdx.push(compIdx);
 

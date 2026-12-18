@@ -54,6 +54,7 @@ import { formatThaiDate, getTodayISO } from '../utils/date';
 import { downloadMCEPdf, printMCEViaIframe } from '../utils/printReport';
 import {
   evaluateSingleMachineAlert,
+  getStandardResetHoursForOrder,
   MachineAlertSummary,
 } from '../utils/sparePartAlertEngine';
 import { MachineStatus, PMLog } from '../types/pm';
@@ -471,20 +472,50 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     setFormError(null);
     const specFields = resolvedRows[idx]?.spec?.fields ?? [];
     setCheckEntries((prev) => {
+      const currentOilType =
+        prev.find((e) => e.order === 17)?.measurements?.oilType?.trim() ?? '';
       const updated = prev.map((entry, i) => {
         if (i !== idx) return entry;
         const isUnchecking = entry.result === result;
         const nextResult: CheckItemResult = isUnchecking ? '' : result;
+        const nextChoice = isUnchecking ? '' : choiceLabel;
         const nextMeasurements = { ...(entry.measurements ?? {}) };
         specFields.forEach((f) => {
           if (f.showWhenResult && f.showWhenResult !== nextResult) {
             delete nextMeasurements[f.key];
           }
         });
+
+        // When technician selects "Changed" on a tracked filter/part, reset remaining hours (from empty/0/old value) to standard interval
+        if (
+          !isUnchecking &&
+          nextResult === 'FIX' &&
+          /changed|เปลี่ยน/i.test(nextChoice) &&
+          typeof entry.order === 'number'
+        ) {
+          const itemOilType =
+            entry.order === 17
+              ? (nextMeasurements.oilType?.trim() || currentOilType)
+              : currentOilType;
+          const stdReset = getStandardResetHoursForOrder(entry.order, itemOilType);
+          if (stdReset) {
+            const rawExisting = (nextMeasurements[stdReset.fieldKey] ?? '').trim();
+            const parsedExisting = Number(rawExisting.replace(/,/g, ''));
+            if (
+              !rawExisting ||
+              !Number.isFinite(parsedExisting) ||
+              parsedExisting <= 0 ||
+              entry.result !== 'FIX'
+            ) {
+              nextMeasurements[stdReset.fieldKey] = String(stdReset.hours);
+            }
+          }
+        }
+
         return {
           ...entry,
           result: nextResult,
-          selectedChoice: isUnchecking ? '' : choiceLabel,
+          selectedChoice: nextChoice,
           measurements: nextMeasurements,
         };
       });
@@ -501,22 +532,59 @@ export const PMFormView: React.FC<PMFormViewProps> = ({
     value: string
   ) => {
     setFormError(null);
-    setCheckEntries((prev) =>
-      prev.map((entry, i) => {
-        if (i !== idx) return entry;
-        const nextMeasurements = {
-          ...(entry.measurements ?? {}),
-          [fieldKey]: value,
-        };
-        if (fieldKey === 'oilType' && value !== 'อื่นๆ') {
-          nextMeasurements.oilTypeOther = '';
+    setCheckEntries((prev) => {
+      const targetOrder = prev[idx]?.order;
+      const isChangingOilType = targetOrder === 17 && fieldKey === 'oilType';
+
+      return prev.map((entry, i) => {
+        if (i === idx) {
+          const nextMeasurements = {
+            ...(entry.measurements ?? {}),
+            [fieldKey]: value,
+          };
+          if (fieldKey === 'oilType' && value !== 'อื่นๆ') {
+            nextMeasurements.oilTypeOther = '';
+          }
+          if (
+            isChangingOilType &&
+            entry.result === 'FIX' &&
+            /changed|เปลี่ยน/i.test(entry.selectedChoice ?? '')
+          ) {
+            const stdReset = getStandardResetHoursForOrder(17, value);
+            if (stdReset) {
+              const curr = (nextMeasurements[stdReset.fieldKey] ?? '').trim();
+              if (!curr || curr === '0' || ['1000', '3000', '5000'].includes(curr)) {
+                nextMeasurements[stdReset.fieldKey] = String(stdReset.hours);
+              }
+            }
+          }
+          return {
+            ...entry,
+            measurements: nextMeasurements,
+          };
         }
-        return {
-          ...entry,
-          measurements: nextMeasurements,
-        };
-      })
-    );
+
+        // Keep Oil filter (14) and Oil separator (15) standard reset hours in sync with Oil Type when Changed is active
+        if (
+          isChangingOilType &&
+          (entry.order === 14 || entry.order === 15) &&
+          entry.result === 'FIX' &&
+          /changed|เปลี่ยน/i.test(entry.selectedChoice ?? '')
+        ) {
+          const stdReset = getStandardResetHoursForOrder(entry.order, value);
+          if (stdReset) {
+            const nextMeasurements = { ...(entry.measurements ?? {}) };
+            const curr = (nextMeasurements[stdReset.fieldKey] ?? '').trim();
+            if (!curr || curr === '0' || ['3000', '5000', '6000'].includes(curr)) {
+              nextMeasurements[stdReset.fieldKey] = String(stdReset.hours);
+              return { ...entry, measurements: nextMeasurements };
+            }
+          }
+        }
+
+        return entry;
+      });
+    });
   };
 
   const updateCheckItemNote = (idx: number, note: string) => {
